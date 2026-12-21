@@ -154,6 +154,25 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="card"><h2>Students</h2>
 <p class="hint">Students who signed up but did not buy the course are in the <b>Did Not Buy</b> tab - tap the phone number to call, or tap WhatsApp to chat.</p>
 <div class="tabs" id="tabs"></div><div id="users">Loading...</div></div>
+<div class="card"><h2>Add New Lesson (Auto Update in App)</h2>
+<p class="hint">New lesson appears in students' app automatically - no app update or reinstall needed.</p>
+<select id="lCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
+<select id="lChapter" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
+<input id="lTitle" placeholder="Lesson title">
+<input id="lUrl" placeholder="Video URL (https://...) - leave empty if uploading a file">
+<label>Video file</label><input id="lFile" type="file" accept="video/mp4,video/webm">
+<label>Note images (pages)</label><input id="lNotes" type="file" accept="image/*" multiple>
+<label>Or note PDF</label><input id="lPdf" type="file" accept="application/pdf">
+<button class="big" onclick="addLesson()">Add Lesson</button>
+<div class="err" id="lErr"></div><div id="lList"></div></div>
+<div class="card"><h2>Super Suggestions</h2>
+<p class="hint">Exam-er age suggestion PDF upload koro. Logged-in students will see it in the app under 3-bar menu &gt; Super Suggestions automatically - no app update needed.</p>
+<input id="sgTitle" placeholder="Suggestion title, e.g. RAC Final Suggestion">
+<input id="sgSubject" placeholder="Subject / Exam, e.g. RAC - Final Exam">
+<label>Exam date</label><input id="sgDate" type="date">
+<label>Suggestion PDF</label><input id="sgPdf" type="file" accept="application/pdf">
+<button class="big" onclick="addSuggestion()">Add Super Suggestion</button>
+<div class="err" id="sgErr"></div><div id="sgList"></div></div>
 <div class="card"><h2>Add New Class Video (Teacher)</h2>
 <select id="vCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <input id="vTitle" placeholder="Class title, e.g. Live Class 1 - Vapour Compression">
@@ -173,7 +192,7 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadCodes();loadHelp();loadProducts();}
+function show(){loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
 let allUsers=[],allCourses=[],curFilter='all';
 
 let allProducts=[],editProductId='',productPhotoData='';
@@ -278,7 +297,8 @@ async function loadCourses(){try{const j=await api('/api/admin/courses');allCour
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
    <button class="ghost" onclick="saveDesc('${c.id}')">Save Course Details</button></div>`).join('')
    :'<p>No courses yet.</p>';
-  $('vCourse').innerHTML=allCourses.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('lCourse').innerHTML=allCourses.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+ $('vCourse').innerHTML=allCourses.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('gCourse').innerHTML=$('vCourse').innerHTML;
   renderUsers();
  }catch(e){$('cErr').textContent=e.message;}}
@@ -405,6 +425,41 @@ async function addVideo(){try{$('vErr').textContent='Uploading...';
   await api('/api/admin/videos',{method:'POST',body:JSON.stringify(payload)});
   $('vErr').textContent='Video added.';$('vTitle').value='';$('vUrl').value='';$('vFile').value='';
   loadVideos();}catch(e){$('vErr').textContent=e.message;}}
+
+for(let i=1;i<=10;i++){const o=document.createElement('option');o.value=i;o.textContent='Chapter '+i;$('lChapter').appendChild(o);}
+async function loadLessons(){try{const {lessons}=await api('/api/admin/lessons');
+ $('lList').innerHTML=lessons.length?'<h3>Added lessons</h3>'+lessons.map(l=>
+  `<p><b>${esc(l.title)}</b> <small>Chapter ${l.chapter} · ${esc((allCourses.find(c=>c.id===(l.courseId||'rac'))||{}).name||l.courseId||'rac')}</small>
+   <button class="bad" onclick="delLesson('${l.id}')">Delete</button></p>`).join('')
+  :'<p>No lessons added yet.</p>';}catch(e){}}
+async function delLesson(id){await api('/api/admin/lessons/delete',{method:'POST',body:JSON.stringify({id})});loadLessons();}
+async function addLesson(){try{$('lErr').textContent='Uploading...';
+ const payload={title:$('lTitle').value.trim(),url:$('lUrl').value.trim(),courseId:$('lCourse').value||'rac',chapter:parseInt($('lChapter').value)||1,noteImages:[]};
+ const f=$('lFile').files[0];
+ if(f){if(f.size>60*1024*1024)throw new Error('Video is over 60MB, please use a URL.');
+  payload.fileData=await readFile(f);}
+ for(const nf of $('lNotes').files) payload.noteImages.push(await readFile(nf));
+ const pf=$('lPdf').files[0]; if(pf) payload.notePdf=await readFile(pf);
+ await api('/api/admin/lessons',{method:'POST',body:JSON.stringify(payload)});
+ $('lErr').textContent='Lesson added. Students will see it automatically.';
+ $('lTitle').value='';$('lUrl').value='';$('lFile').value='';$('lNotes').value='';$('lPdf').value='';
+ loadLessons();}catch(e){$('lErr').textContent=e.message;}}
+
+
+async function loadSuggestions(){try{const {suggestions}=await api('/api/admin/suggestions');
+ $('sgList').innerHTML=suggestions.length?'<h3>Added suggestions</h3>'+[...suggestions].reverse().map(x=>
+  `<p><b>${esc(x.title)}</b> <small>${esc(x.subject||'')}${x.examDate?' · Exam: '+esc(x.examDate):''} · ${new Date(x.createdAt).toLocaleDateString()}</small>
+   <button class="bad" onclick="delSuggestion('${x.id}')">Delete</button></p>`).join('')
+  :'<p>No suggestions added yet.</p>';}catch(e){}}
+async function delSuggestion(id){await api('/api/admin/suggestions/delete',{method:'POST',body:JSON.stringify({id})});loadSuggestions();}
+async function addSuggestion(){try{$('sgErr').textContent='Uploading...';
+ const pf=$('sgPdf').files[0]; if(!pf)throw new Error('Please choose a PDF file.');
+ if(pf.size>50*1024*1024)throw new Error('PDF is over 50MB.');
+ const payload={title:$('sgTitle').value.trim(),subject:$('sgSubject').value.trim(),examDate:$('sgDate').value,pdfData:await readFile(pf)};
+ await api('/api/admin/suggestions',{method:'POST',body:JSON.stringify(payload)});
+ $('sgErr').textContent='Suggestion added. Students will see it automatically.';
+ $('sgTitle').value='';$('sgSubject').value='';$('sgDate').value='';$('sgPdf').value='';
+ loadSuggestions();}catch(e){$('sgErr').textContent=e.message;}}
 
 let helpEmail='';
 async function loadHelp(){try{const j=await api('/api/admin/help');

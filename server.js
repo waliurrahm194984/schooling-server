@@ -11,6 +11,8 @@ fs.mkdirSync(path.join(DATA_DIR, 'videos'), {recursive:true});
 fs.mkdirSync(path.join(DATA_DIR, 'voice'), {recursive:true});
 fs.mkdirSync(path.join(DATA_DIR, 'covers'), {recursive:true});
 fs.mkdirSync(path.join(DATA_DIR, 'promo'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'lessons'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'suggestions'), {recursive:true});
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
 try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
@@ -19,6 +21,8 @@ if(!db.courses.find(c=>c.id==='rac'))
   db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
     price:100,oldPrice:260,bkash:'',nagad:'',createdAt:new Date().toISOString()});
 if(!Array.isArray(db.videos)) db.videos=[];
+if(!Array.isArray(db.lessons)) db.lessons=[];
+if(!Array.isArray(db.suggestions)) db.suggestions=[];
 if(!Array.isArray(db.activationCodes)) db.activationCodes=[];
 if(!Array.isArray(db.messages)) db.messages=[];
 if(!Array.isArray(db.activity)) db.activity=[];
@@ -510,6 +514,46 @@ const server = http.createServer(async (req,res)=>{
       res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
       return fs.createReadStream(fp).pipe(res);
     }
+    if (p==='/api/lessons' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const cid=url.searchParams.get('courseId')||'rac';
+      if(enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      return send(res,200,{lessons:db.lessons.filter(l=>(l.courseId||'rac')===cid)
+        .map(l=>({id:l.id,title:l.title,chapter:l.chapter,courseId:l.courseId||'rac',
+          url:l.url||(l.file?'/api/lesson-video/'+l.id:''),
+          notePages:(l.noteFiles||[]).length,notePdf:!!l.notePdf,createdAt:l.createdAt}))});
+    }
+    if (p.startsWith('/api/lesson-video/')||p.startsWith('/api/lesson-note/')){
+      const parts=p.split('/'); const l=db.lessons.find(x=>x.id===parts[3]);
+      if(!me||me.blocked||!l||enrollment(me,l.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      let file,type;
+      if(p.startsWith('/api/lesson-video/')){file=l.file;type=file&&file.endsWith('.webm')?'video/webm':'video/mp4';}
+      else if(parts[4]==='pdf'){file=l.notePdf;type='application/pdf';}
+      else{file=(l.noteFiles||[])[parseInt(parts[4])];type=file&&file.endsWith('.png')?'image/png':'image/jpeg';}
+      if(!file) return send(res,404,{error:'not found'});
+      const fp=path.join(DATA_DIR,'lessons',file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const st=fs.statSync(fp); const range=req.headers.range;
+      if(range&&type.startsWith('video')){const [a,b]=range.replace('bytes=','').split('-');
+        const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
+        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
+        return fs.createReadStream(fp,{start,end}).pipe(res);}
+      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
+      return fs.createReadStream(fp).pipe(res);
+    }
+    if (p==='/api/suggestions' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{suggestions:[...db.suggestions].sort((a,b)=>String(b.createdAt).localeCompare(String(a.createdAt)))
+        .map(x=>({id:x.id,title:x.title,subject:x.subject||'',examDate:x.examDate||'',createdAt:x.createdAt}))});
+    }
+    if (p.startsWith('/api/suggestion-file/') && req.method==='GET'){
+      const id=p.split('/')[3]; const x=db.suggestions.find(v=>v.id===id);
+      if(!me||me.blocked||!x||!x.file) return send(res,403,{error:'locked'});
+      const fp=path.join(DATA_DIR,'suggestions',x.file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const st=fs.statSync(fp);
+      res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':st.size,
+        'Content-Disposition':'inline','Access-Control-Allow-Origin':'*'});
+      return fs.createReadStream(fp).pipe(res);
+    }
     // ---- admin ----
     if (p==='/api/admin/login' && req.method==='POST'){
       const {password}=await body(req);
@@ -772,6 +816,60 @@ const server = http.createServer(async (req,res)=>{
         if(i<0) return send(res,404,{error:'Not found'});
         const [v]=db.videos.splice(i,1);
         if(v.file) try{fs.unlinkSync(path.join(DATA_DIR,'videos',v.file));}catch(e){}
+        save(); return send(res,200,{ok:true});
+      }
+      if (p==='/api/admin/lessons' && req.method==='GET')
+        return send(res,200,{lessons:db.lessons});
+      if (p==='/api/admin/lessons' && req.method==='POST'){
+        const b=await body(req, 120*1024*1024);
+        const title=String(b.title||'').trim(); if(!title) return send(res,400,{error:'Enter a lesson title.'});
+        const cid=b.courseId||'rac';
+        if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
+        const chapter=Math.min(10,Math.max(1,parseInt(b.chapter)||1));
+        const l={id:crypto.randomBytes(6).toString('hex'),title:title.slice(0,200),chapter,courseId:cid,
+          noteFiles:[],createdAt:new Date().toISOString()};
+        if(b.fileData){const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(b.fileData);
+          if(!m) return send(res,400,{error:'Please upload an MP4/WebM video.'});
+          l.file=l.id+'.'+m[1]; fs.writeFileSync(path.join(DATA_DIR,'lessons',l.file),Buffer.from(m[2],'base64'));}
+        else if(b.url&&/^https:\/\//.test(b.url)) l.url=b.url;
+        else return send(res,400,{error:'Please provide a video file or https URL.'});
+        for(const img of (Array.isArray(b.noteImages)?b.noteImages.slice(0,30):[])){
+          const m=/^data:image\/(jpeg|png);base64,(.+)$/.exec(img||''); if(!m) continue;
+          const fn=l.id+'-note'+l.noteFiles.length+'.'+(m[1]==='png'?'png':'jpg');
+          fs.writeFileSync(path.join(DATA_DIR,'lessons',fn),Buffer.from(m[2],'base64')); l.noteFiles.push(fn);}
+        if(b.notePdf){const m=/^data:application\/pdf;base64,(.+)$/.exec(b.notePdf);
+          if(!m) return send(res,400,{error:'Note PDF is not valid.'});
+          l.notePdf=l.id+'-note.pdf'; fs.writeFileSync(path.join(DATA_DIR,'lessons',l.notePdf),Buffer.from(m[1],'base64'));}
+        db.lessons.push(l); logActivity('lesson','admin',title+' (Chapter '+chapter+')'); save();
+        return send(res,200,{lesson:l});
+      }
+      if (p==='/api/admin/lessons/delete' && req.method==='POST'){
+        const {id}=await body(req); const i=db.lessons.findIndex(l=>l.id===id);
+        if(i<0) return send(res,404,{error:'Not found'});
+        const [l]=db.lessons.splice(i,1);
+        [l.file,l.notePdf,...(l.noteFiles||[])].forEach(f=>{if(f)try{fs.unlinkSync(path.join(DATA_DIR,'lessons',f));}catch(e){}});
+        save(); return send(res,200,{ok:true});
+      }
+      if (p==='/api/admin/suggestions' && req.method==='GET')
+        return send(res,200,{suggestions:db.suggestions});
+      if (p==='/api/admin/suggestions' && req.method==='POST'){
+        const b=await body(req, 80*1024*1024);
+        const title=String(b.title||'').trim(); if(!title) return send(res,400,{error:'Enter a suggestion title.'});
+        const m=/^data:application\/pdf;base64,(.+)$/.exec(b.pdfData||'');
+        if(!m) return send(res,400,{error:'Please upload a PDF file.'});
+        const x={id:crypto.randomBytes(6).toString('hex'),title:title.slice(0,200),
+          subject:String(b.subject||'').trim().slice(0,120),
+          examDate:String(b.examDate||'').trim().slice(0,30),createdAt:new Date().toISOString()};
+        x.file=x.id+'.pdf';
+        fs.writeFileSync(path.join(DATA_DIR,'suggestions',x.file),Buffer.from(m[1],'base64'));
+        db.suggestions.push(x); logActivity('suggestion','admin',title); save();
+        return send(res,200,{suggestion:x});
+      }
+      if (p==='/api/admin/suggestions/delete' && req.method==='POST'){
+        const {id}=await body(req); const i=db.suggestions.findIndex(x=>x.id===id);
+        if(i<0) return send(res,404,{error:'Not found'});
+        const [x]=db.suggestions.splice(i,1);
+        if(x.file) try{fs.unlinkSync(path.join(DATA_DIR,'suggestions',x.file));}catch(e){}
         save(); return send(res,200,{ok:true});
       }
     }
