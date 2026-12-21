@@ -54,6 +54,12 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 #helpPhotoPreview{display:none;margin-top:8px}#helpPhotoPreview img{max-height:140px;border-radius:10px}
 .chathead{display:flex;align-items:center;gap:10px}.chathead h3{flex:1;margin:8px 0}
 .bubble{border-radius:18px}.bubble.student{border-bottom-left-radius:5px}.bubble.admin{border-bottom-right-radius:5px}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.sumbox{background:#eef5fa;border:1px solid #d7e3ec;border-radius:14px;padding:14px;text-align:center}
+.sumbox b{display:block;font-size:26px;color:#12284b}.sumbox span{color:#555;font-size:13px;font-weight:700}
+.sumbox.gold{background:#fff7dd;border-color:#ecd27a}
+.adminnav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.adminnav a{text-decoration:none;background:#12284b;color:#fff;font-weight:700;border-radius:999px;padding:9px 14px;font-size:14px}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
 <main>
@@ -64,11 +70,18 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="big" onclick="login()">Login</button>
 </div>
 <div id="panel" style="display:none">
-<div class="card"><h2>Updates</h2>
+<nav class="adminnav">
+<a href="#summaryCard">📊 Summary</a><a href="#updatesCard">🔔 Updates</a><a href="#studentsCard">👨‍🎓 Students</a><a href="#coursesCard">📚 Courses</a><a href="#shopCard">🛒 Shop</a><a href="#helpCard">💬 Help</a><a href="#lessonsCard">🎬 Lessons</a><a href="#settingsCard">⚙️ Settings</a>
+</nav>
+<div class="card" id="summaryCard"><h2>📊 Summary - Buyers &amp; Taka Hisab</h2>
+<p class="hint">Koyjon kinlo, koto taka holo, koyta payment proof pending - sob ekhane.</p>
+<button class="ghost" onclick="loadSummary()">Refresh Summary</button>
+<div id="summaryBox">Loading...</div></div>
+<div class="card" id="updatesCard"><h2>Updates</h2>
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button>
 <div id="activityList">Loading...</div></div>
-<div class="card"><h2>Contact Settings</h2>
+<div class="card" id="settingsCard"><h2>Contact Settings</h2>
 <p class="hint">WhatsApp number and email shown in the app under "Contact with us". Students tap to chat on WhatsApp or send email.</p>
 <label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
@@ -96,7 +109,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <textarea id="liveNote" rows="2" placeholder="Live class note"></textarea>
 <button class="big" onclick="saveHome()">Save Home Videos &amp; Live Class</button>
 <div class="err" id="hvErr"></div></div>
-<div class="card"><h2>Courses</h2>
+<div class="card" id="coursesCard"><h2>Courses</h2>
 <input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
 <input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
 <input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260">
@@ -106,7 +119,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Course book cover photo <input id="cCover" type="file" accept="image/*"></label><img id="cCoverPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="addCourse()">Add Course</button>
 <div class="err" id="cErr"></div><div id="cList"></div></div>
-<div class="card"><h2>Shop Products</h2>
+<div class="card" id="shopCard"><h2>Shop Products</h2>
 <p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit name, price and photo here.</p>
 <input id="prName" placeholder="Product name, e.g. RAC Book">
 <input id="prPrice" type="number" placeholder="Price (taka), e.g. 300">
@@ -127,7 +140,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <input id="gSuffix" placeholder="Suffix, e.g. WALIUR">
 <button class="big" onclick="genCode()">Generate Code</button>
 <div class="err" id="gErr"></div><div id="gResult"></div><div id="gList"></div></div>
-<div class="card"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
+<div class="card" id="helpCard"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
 <p class="hint">Students tap <b>Help</b> in the app and write here. Each student has a separate thread - tap a thread to read and reply.</p>
 <p class="hint" id="helpSummary"></p>
 <button class="ghost" onclick="loadHelp()">Refresh Messages</button>
@@ -151,10 +164,10 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="sendbtn" onclick="sendHelpReply()">Send</button>
 </div>
 </div></div>
-<div class="card"><h2>Students</h2>
+<div class="card" id="studentsCard"><h2>Students</h2>
 <p class="hint">Students who signed up but did not buy the course are in the <b>Did Not Buy</b> tab - tap the phone number to call, or tap WhatsApp to chat.</p>
 <div class="tabs" id="tabs"></div><div id="users">Loading...</div></div>
-<div class="card"><h2>Add New Lesson (Auto Update in App)</h2>
+<div class="card" id="lessonsCard"><h2>Add New Lesson (Auto Update in App)</h2>
 <p class="hint">New lesson appears in students' app automatically - no app update or reinstall needed.</p>
 <select id="lCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <select id="lChapter" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
@@ -192,8 +205,24 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadSummary();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
 let allUsers=[],allCourses=[],curFilter='all';
+async function loadSummary(){try{const j=await api('/api/admin/summary');const x=j.summary;
+ const box=(v,l,g)=>`<div class="sumbox${g?' gold':''}"><b>${v}</b><span>${l}</span></div>`;
+ $('summaryBox').innerHTML=`<div class="sumgrid">
+ ${box(x.students,'Total Students')}${box(x.verified,'Verified')}${box(x.buyers,'Course Buyers')}
+ ${box(x.pending,'Pending Approval')}${box(x.proofs,'Payment Proofs')}${box(x.helpUnread,'Help Unread')}
+ ${box(x.totalTaka+' taka','Total Taka Hisab',1)}${box(x.courseTaka+' taka','Course Taka')}
+ ${box(x.productTaka+' taka','Shop Taka')}${box(x.pendingTaka+' taka','Pending Taka')}
+ </div>
+ <h3>Course Hisab</h3><table><tr><th>Course</th><th>Price</th><th>Buyers</th><th>Pending</th><th>Proofs</th><th>Taka</th></tr>
+ ${x.courses.map(c=>`<tr><td><b>${esc(c.name)}</b></td><td>${c.price} taka</td><td>${c.buyers}</td><td>${c.pending}</td><td>${c.proofs}</td><td><b>${c.taka} taka</b></td></tr>`).join('')}
+ </table>
+ <h3>Shop Hisab</h3><table><tr><th>Product</th><th>Price</th><th>Orders</th><th>Taka</th></tr>
+ ${x.products.map(pr=>`<tr><td><b>${esc(pr.name)}</b></td><td>${pr.price} taka</td><td>${pr.orders}</td><td><b>${pr.taka} taka</b></td></tr>`).join('')}
+ </table>
+ <p class="hint">Payment proof dekhte Students / Shop Orders-e <b>View Proof</b> chap dao. Approve korle buyer count + taka hisab auto barbe.</p>`;
+ }catch(e){$('summaryBox').innerHTML='<p class="err">'+esc(e.message)+'</p>';}}
 
 let allProducts=[],editProductId='',productPhotoData='';
 function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
@@ -382,7 +411,7 @@ async function viewProof(email,courseId,btn){
   img.className='proof'; img.src=URL.createObjectURL(b);
   btn.replaceWith(img);}
 async function act(email,action,courseId){await api('/api/admin/action',{method:'POST',
-  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();}
+  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();loadSummary();}
 let allCodes=[];
 async function loadCodes(){try{const j=await api('/api/admin/codes');
   allCodes=j.codes||[];

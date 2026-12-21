@@ -228,6 +228,20 @@ function issueVerifyCode(u){
   notify('Schooling: verification code', u.email+' verification code: '+code+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
   return code;
 }
+function issueResetCode(u){
+  const code=String(crypto.randomInt(100000,1000000));
+  u.resetCodeHash=crypto.createHash('sha256').update('reset:'+u.email+':'+code).digest('hex');
+  u.resetExpires=Date.now()+10*60*1000; u.resetAttempts=0; u.resetSentAt=Date.now();
+  const hasProvider=!!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);
+  const relay=why=>{logActivity('reset',u.email,'Password reset code for '+u.email+': '+code+' ('+why+' - relay this code to the student; expires in 10 minutes)');save();};
+  const html=schoolingMailHtml('Reset Your Password',`<p style="font-size:16px;color:#333;line-height:1.7">তোমার Schooling password reset code:</p><div style="margin:24px auto;padding:18px 10px;max-width:340px;background:#12284b;border-radius:16px"><div style="font-size:42px;font-weight:800;letter-spacing:10px;color:#ffc857">${code}</div></div><p style="color:#b00020;font-weight:700">Code expires in 10 minutes. Do not share it.</p>`);
+  if(hasProvider) sendMailTo(u.email,'Schooling password reset code: '+code,'Your Schooling password reset code: '+code+' (10 minutes). Enter it in the app to set a new password.',html)
+    .then(ok=>{if(!ok)relay('mail provider not configured');})
+    .catch(e=>{console.log('reset mail failed',e.message);relay('mail failed: '+e.message);});
+  else relay('mail provider not configured');
+  notify('Schooling: password reset code', u.email+' password reset code: '+code+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
+  return code;
+}
 const pubProfile = u => { const p=u.profile||{};
   return {name:p.name||'', boardRoll:p.boardRoll||'', phone:p.phone||'', institute:p.institute||'',
     semester:p.semester||'', parentsName:p.parentsName||'', parentsNumber:p.parentsNumber||'', hasPhoto:!!p.photo}; };
@@ -287,7 +301,7 @@ const server = http.createServer(async (req,res)=>{
         lastLoginAt:new Date().toISOString(),
         profile:{name:nm,boardRoll:roll,phone:ph,institute:'',semester:'',parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
       logActivity('signup',em,nm+' created an account (unverified). Phone: '+ph); issueVerifyCode(db.users[em]); save(); notify('Schooling: new sign up', nm+' ('+em+', '+ph+') created an account, waiting email verification.');
-      return send(res,200,{needVerification:true,email:em,message:'A 6-digit verification code was sent to your Gmail. Enter it to activate your account.'});
+      return send(res,200,{needVerification:true,email:em,user:pubUser(db.users[em]),message:'A 6-digit verification code was sent to your Gmail. Check inbox and Spam, then enter the code to activate your account.'});
     }
     if (p==='/api/verify-email' && req.method==='POST'){
       const {email,code,deviceId}=await body(req);
@@ -320,6 +334,30 @@ const server = http.createServer(async (req,res)=>{
         return send(res,429,{error:'Resend limit reached. Please try again after 1 hour.'});
       u.verifyResends=(u.verifyResends||0)+1; issueVerifyCode(u); save();
       return send(res,200,{message:'A new 6-digit code was sent to your Gmail.'});
+    }
+    if (p==='/api/forgot-password' && req.method==='POST'){
+      const {email}=await body(req);
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      const msg='If this Gmail has a Schooling account, a 6-digit code was sent to the Gmail. Check inbox and Spam. If it does not arrive, contact admin.';
+      if(!u||u.blocked) return send(res,200,{message:msg});
+      if(u.resetSentAt&&Date.now()-u.resetSentAt<60000)
+        return send(res,429,{error:'Please wait 1 minute before resending the code.'});
+      issueResetCode(u); save();
+      return send(res,200,{message:msg});
+    }
+    if (p==='/api/reset-password' && req.method==='POST'){
+      const {email,code,newPassword}=await body(req);
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      if(!u||u.blocked) return send(res,401,{error:'Wrong code, please check again.'});
+      if(!newPassword||newPassword.length<6) return send(res,400,{error:'Password must be at least 6 characters.'});
+      if(!u.resetExpires||Date.now()>u.resetExpires) return send(res,400,{error:'Code expired. Tap Resend Code to get a new code.'});
+      u.resetAttempts=(u.resetAttempts||0)+1;
+      if(u.resetAttempts>5){u.resetExpires=0;save();return send(res,429,{error:'Too many wrong codes. Tap Resend Code.'});}
+      const h=crypto.createHash('sha256').update('reset:'+em+':'+String(code||'').trim()).digest('hex');
+      if(h!==u.resetCodeHash){save();return send(res,400,{error:'Wrong code, please check again.'});}
+      u.passHash=hashPw(newPassword); u.resetCodeHash=null; u.resetExpires=0;
+      logActivity('reset',em,em+' reset password with OTP code.'); save();
+      return send(res,200,{ok:true,message:'Password changed. Please login with your new password.'});
     }
     if (p==='/api/login' && req.method==='POST'){
       const {email,password,deviceId}=await body(req);
@@ -571,6 +609,30 @@ const server = http.createServer(async (req,res)=>{
     const isAdmin = auth && auth.admin;
     if (p.startsWith('/api/admin/')){
       if(!isAdmin) return send(res,401,{error:'Admin login required'});
+      if (p==='/api/admin/summary' && req.method==='GET'){
+        const users=Object.values(db.users);
+        const courses=db.courses.map(c=>{
+          const buyers=users.filter(u=>enrollment(u,c.id).status==='approved').length;
+          const pending=users.filter(u=>['proof_pending','code_pending'].includes(enrollment(u,c.id).status)).length;
+          const proofs=users.filter(u=>!!enrollment(u,c.id).proofFile).length;
+          return {id:c.id,name:c.name,price:c.price,buyers,pending,proofs,taka:buyers*(c.price||0),pendingTaka:pending*(c.price||0)};});
+        const products=db.products.map(pr=>{
+          const orders=db.productOrders.filter(o=>o.productId===pr.id);
+          return {id:pr.id,name:pr.name,price:pr.price,orders:orders.length,taka:orders.reduce((a,o)=>a+(o.price||0),0)};});
+        const courseTaka=courses.reduce((a,c)=>a+c.taka,0);
+        const productTaka=products.reduce((a,x)=>a+x.taka,0);
+        return send(res,200,{summary:{
+          students:users.length,
+          verified:users.filter(u=>u.verified!==false).length,
+          unverified:users.filter(u=>u.verified===false).length,
+          buyers:courses.reduce((a,c)=>a+c.buyers,0),
+          pending:courses.reduce((a,c)=>a+c.pending,0),
+          proofs:courses.reduce((a,c)=>a+c.proofs,0)+db.productOrders.length,
+          courseTaka,productTaka,totalTaka:courseTaka+productTaka,
+          pendingTaka:courses.reduce((a,c)=>a+c.pendingTaka,0),
+          courses,products,
+          helpUnread:db.messages.filter(m=>m.from==='student'&&!m.readByAdmin).length
+        }});}
       if (p==='/api/admin/activity' && req.method==='GET')
         return send(res,200,{activity:(db.activity||[]).slice(0,200)});
       if (p==='/api/admin/settings' && req.method==='GET')
