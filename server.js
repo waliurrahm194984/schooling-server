@@ -1,6 +1,7 @@
 // Schooling server — zero external dependencies, Node >= 18
 // Env: PORT, ADMIN_PASSWORD, ADMIN_EMAIL, TOKEN_SECRET,
-//      SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR
+//      BREVO_API_KEY (preferred; Render free blocks SMTP), SMTP_HOST, SMTP_PORT,
+//      SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR
 const http = require('http'), fs = require('fs'), path = require('path'),
       crypto = require('crypto'), net = require('net'), tls = require('tls');
 
@@ -87,8 +88,8 @@ function notify(subject, text){
   const line = `[${new Date().toISOString()}] ${subject} :: ${text}\n`;
   fs.appendFileSync(path.join(DATA_DIR,'mail-queue.log'), line);
   console.log('NOTIFY:', subject, '-', text);
-  if (!process.env.SMTP_HOST || !ADMIN_EMAIL) return;
-  sendSmtp(subject, text).catch(e=>console.log('SMTP failed:', e.message));
+  if ((!process.env.BREVO_API_KEY && !process.env.SMTP_HOST) || !ADMIN_EMAIL) return;
+  sendMailTo(ADMIN_EMAIL, subject, text).catch(e=>console.log('notify mail failed:', e.message));
 }
 function schoolingMailHtml(title,bodyHtml){
   return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif">
@@ -134,9 +135,17 @@ function welcomeMailHtml(name){
       📚 ভিডিও ক্লাস &nbsp;•&nbsp; 📝 নোট &nbsp;•&nbsp; 💬 Help চ্যাট</div>
     <p style="font-size:14px;color:#333;margin:0">শুভকামনা রইলো!<br><b>— Waliur Sir, Schooling</b></p>`);
 }
+async function sendBrevo(to,subject,text,html){
+  const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',
+    signal:AbortSignal.timeout(10000),headers:{'api-key':process.env.BREVO_API_KEY,'Content-Type':'application/json',Accept:'application/json'},
+    body:JSON.stringify({sender:{name:'Schooling',email:process.env.BREVO_SENDER||'schoolingedu057@gmail.com'},
+      to:[{email:to}],subject,textContent:text,...(html?{htmlContent:html}:{})})});
+  if(!r.ok) throw new Error('brevo '+r.status+' '+(await r.text()).slice(0,200));
+  return true;
+}
 function sendMailTo(to,subject,text,html){
+  if(process.env.BREVO_API_KEY) return sendBrevo(to,subject,text,html);
   if(!process.env.SMTP_HOST) return Promise.resolve(false);
-  const old=ADMIN_EMAIL;
   return sendSmtpTo(to,subject,text,html).then(()=>true);
 }
 function sendSmtp(subject, text){ return sendSmtpTo(ADMIN_EMAIL,subject,text); }
@@ -210,10 +219,13 @@ function issueVerifyCode(u){
   u.verifyCodeHash=crypto.createHash('sha256').update(u.email+':'+code).digest('hex');
   u.verifyExpires=Date.now()+10*60*1000; u.verifyAttempts=0;
   u.verifySentAt=Date.now(); u.verifyResends=(u.verifyResends||0);
-  const smtp=!!process.env.SMTP_HOST;
-  if(smtp) sendMailTo(u.email,'Schooling verification code: '+code,'আসসালামু আলাইকুম '+((u.profile||{}).name||'')+', তোমার Schooling verification code: '+code+' (10 minutes). Welcome to Schooling! Enter this code in the app to activate your account.',verifyMailHtml((u.profile||{}).name,code)).catch(e=>console.log('verify mail failed',e.message));
-  else logActivity('verify',u.email,'Verification code for '+u.email+': '+code+' (SMTP not set - relay this code to the student; expires in 10 minutes)');
-  notify('Schooling: verification code', u.email+' verification code: '+code+(smtp?' (sent by email)':' (SMTP not set, relay to student)'));
+  const hasProvider=!!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);
+  const relay=why=>{logActivity('verify',u.email,'Verification code for '+u.email+': '+code+' ('+why+' - relay this code to the student; expires in 10 minutes)');save();};
+  if(hasProvider) sendMailTo(u.email,'Schooling verification code: '+code,'আসসালামু আলাইকুম '+((u.profile||{}).name||'')+', তোমার Schooling verification code: '+code+' (10 minutes). Welcome to Schooling! Enter this code in the app to activate your account.',verifyMailHtml((u.profile||{}).name,code))
+    .then(ok=>{if(!ok)relay('mail provider not configured');})
+    .catch(e=>{console.log('verify mail failed',e.message);relay('mail failed: '+e.message);});
+  else relay('mail provider not configured');
+  notify('Schooling: verification code', u.email+' verification code: '+code+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
   return code;
 }
 const pubProfile = u => { const p=u.profile||{};
@@ -293,7 +305,7 @@ const server = http.createServer(async (req,res)=>{
       if(!u.deviceId&&dev)u.deviceId=dev;
       u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
-      if(process.env.SMTP_HOST)sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
+      if(process.env.BREVO_API_KEY||process.env.SMTP_HOST)sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
       return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
     }
