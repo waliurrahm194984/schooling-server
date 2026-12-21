@@ -609,32 +609,14 @@ const server = http.createServer(async (req,res)=>{
     const isAdmin = auth && auth.admin;
     if (p.startsWith('/api/admin/')){
       if(!isAdmin) return send(res,401,{error:'Admin login required'});
-      if (p==='/api/admin/summary' && req.method==='GET'){
-        const users=Object.values(db.users);
-        const courses=db.courses.map(c=>{
-          const buyers=users.filter(u=>enrollment(u,c.id).status==='approved').length;
-          const pending=users.filter(u=>['proof_pending','code_pending'].includes(enrollment(u,c.id).status)).length;
-          const proofs=users.filter(u=>!!enrollment(u,c.id).proofFile).length;
-          return {id:c.id,name:c.name,price:c.price,buyers,pending,proofs,taka:buyers*(c.price||0),pendingTaka:pending*(c.price||0)};});
-        const products=db.products.map(pr=>{
-          const orders=db.productOrders.filter(o=>o.productId===pr.id);
-          return {id:pr.id,name:pr.name,price:pr.price,orders:orders.length,taka:orders.reduce((a,o)=>a+(o.price||0),0)};});
-        const courseTaka=courses.reduce((a,c)=>a+c.taka,0);
-        const productTaka=products.reduce((a,x)=>a+x.taka,0);
-        return send(res,200,{summary:{
-          students:users.length,
-          verified:users.filter(u=>u.verified!==false).length,
-          unverified:users.filter(u=>u.verified===false).length,
-          buyers:courses.reduce((a,c)=>a+c.buyers,0),
-          pending:courses.reduce((a,c)=>a+c.pending,0),
-          proofs:courses.reduce((a,c)=>a+c.proofs,0)+db.productOrders.length,
-          courseTaka,productTaka,totalTaka:courseTaka+productTaka,
-          pendingTaka:courses.reduce((a,c)=>a+c.pendingTaka,0),
-          courses,products,
-          helpUnread:db.messages.filter(m=>m.from==='student'&&!m.readByAdmin).length
-        }});}
       if (p==='/api/admin/activity' && req.method==='GET')
         return send(res,200,{activity:(db.activity||[]).slice(0,200)});
+      if (p==='/api/admin/activity/clear' && req.method==='POST'){
+        db.activity=[]; save(); return send(res,200,{ok:true,activity:[]});}
+      if (p.startsWith('/api/admin/activity/') && req.method==='DELETE'){
+        const id=decodeURIComponent(p.slice('/api/admin/activity/'.length));
+        db.activity=(db.activity||[]).filter(a=>a.id!==id); save();
+        return send(res,200,{ok:true});}
       if (p==='/api/admin/settings' && req.method==='GET')
         return send(res,200,{settings:db.settings});
       if (p==='/api/admin/settings' && req.method==='POST'){
