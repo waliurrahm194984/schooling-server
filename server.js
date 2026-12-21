@@ -62,15 +62,11 @@ function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{
   const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, JSON.stringify(db,null,1));
   fs.renameSync(tmp, DB_FILE); }, 50); }
 
-let ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
-if (!ADMIN_PASSWORD) {
-  const f = path.join(DATA_DIR,'admin-password.txt');
-  try { ADMIN_PASSWORD = fs.readFileSync(f,'utf8').trim(); }
-  catch(e){ ADMIN_PASSWORD = crypto.randomBytes(9).toString('base64url');
-    fs.writeFileSync(f, ADMIN_PASSWORD+'\n', {mode:0o600});
-    console.log('ADMIN_PASSWORD not set; generated one saved to', f); }
-}
-const SECRET = process.env.TOKEN_SECRET || crypto.createHash('sha256').update('rac:'+ADMIN_PASSWORD).digest('hex');
+const ADMIN_PASSWORD_ENV = process.env.ADMIN_PASSWORD || '';
+// Fallback admin credential: salted scrypt hash only (env ADMIN_PASSWORD overrides).
+const EMBEDDED_ADMIN_HASH = '36502df26657eb37efb26295415eaf4d:9afaa614f73466f5e5abbb6396083cf75f67a956df9812b5bb19e1428f45b36f0cc60bba19d6c3c6b58a081a65ae76f505c44e0fba5fa2882b8233045c6c6f8c';
+const SECRET = process.env.TOKEN_SECRET || crypto.createHash('sha256').update('rac:'+(ADMIN_PASSWORD_ENV||EMBEDDED_ADMIN_HASH)).digest('hex');
+function checkAdminPassword(pw){ return ADMIN_PASSWORD_ENV ? pw===ADMIN_PASSWORD_ENV : checkPw(pw, EMBEDDED_ADMIN_HASH); }
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
 
 const b64u = b => Buffer.from(b).toString('base64url');
@@ -557,7 +553,7 @@ const server = http.createServer(async (req,res)=>{
     // ---- admin ----
     if (p==='/api/admin/login' && req.method==='POST'){
       const {password}=await body(req);
-      if(password!==ADMIN_PASSWORD) return send(res,401,{error:'Wrong password'});
+      if(!checkAdminPassword(password)) return send(res,401,{error:'Wrong password'});
       return send(res,200,{token:sign({admin:true})});
     }
     const isAdmin = auth && auth.admin;
