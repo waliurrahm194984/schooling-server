@@ -1,0 +1,491 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schooling Admin</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:sans-serif;background:#f4f6f8;color:#111}
+header{background:#fff;color:#12284b;box-shadow:0 1px 8px rgba(18,40,75,.12);padding:16px}header h1{margin:0;font-size:22px}
+
+.brand{display:flex;align-items:center;gap:12px}.brandmark{width:52px;height:52px;border-radius:16px;background:linear-gradient(145deg,#12284b,#1d3a66);display:flex;align-items:center;justify-content:center;box-shadow:0 5px 16px rgba(0,0,0,.22)}
+.brandmark svg{width:40px;height:40px}.wordmark{font-family:'Comic Sans MS','Segoe Print',cursive;font-size:40px;line-height:1;font-weight:800;color:#12284b}.wordmark span{color:#c99700}
+.brandtag{margin-top:5px;font-size:10px;font-weight:800;letter-spacing:2.2px;text-transform:uppercase;color:#6b7f8c}
+
+main{max-width:900px;margin:auto;padding:16px}
+.card{background:#fff;border-radius:14px;padding:16px;margin-bottom:16px;box-shadow:0 1px 5px rgba(0,0,0,.1)}
+input{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px}
+button{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:pointer;margin:2px}
+.big{background:#0b3d5c;color:#fff;width:100%;padding:13px}
+.ok{background:#1a7f37;color:#fff}.bad{background:#b00020;color:#fff}
+.ghost{background:#e8eef2;color:#0b3d5c}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td,th{padding:9px 6px;border-bottom:1px solid #e3e8ec;text-align:left;vertical-align:top}
+.badge{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;background:#eee}
+.approved{background:#d3f2dd}.proof_pending,.code_pending{background:#fff0c2}.unused{background:#e8eef2}.used{background:#fff0c2}.rejected{background:#ffd7d7}.blocked{background:#111;color:#fff}
+img.proof{max-width:100%;border-radius:10px;margin-top:8px}
+img.avatar{width:52px;height:52px;border-radius:50%;object-fit:cover;display:block;margin-bottom:6px;background:#e8eef2}
+.lbl{color:#667;font-size:12px}
+.err{color:#b00020;font-weight:600}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.tab{background:#e8eef2;color:#0b3d5c;border-radius:999px;padding:9px 14px}
+.tab.active{background:#000;color:#fff}
+.phone{font-size:19px;font-weight:800;letter-spacing:.3px}
+.callbtn{display:inline-block;text-decoration:none;border-radius:9px;padding:10px 14px;font-weight:700;margin:4px 4px 0 0}
+.call{background:#1a7f37;color:#fff}.wa{background:#25d366;color:#063b1c}
+.hint{color:#555;font-size:13px}
+.thread{border:1.5px solid #d7e3ec;border-radius:12px;padding:12px;margin:10px 0;cursor:pointer;background:#fbfdff}
+.thread:hover{background:#eef5fa}
+.unread{display:inline-block;background:#b00020;color:#fff;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:800}
+.chatbox{max-height:420px;overflow-y:auto;border:1.5px solid #d7e3ec;border-radius:12px;padding:12px;background:#f4f6f8}
+.bubble{max-width:82%;padding:9px 12px;border-radius:14px;margin:7px 0;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.bubble.student{background:#fff;margin-right:auto;border:1px solid #d7e3ec}
+.bubble.admin{background:#0b3d5c;color:#fff;margin-left:auto}
+.bubble small{display:block;opacity:.65;font-size:11px;margin-top:4px}
+.bubble img{max-width:100%;border-radius:10px;display:block;margin-bottom:6px}
+.bubble audio{width:240px;max-width:100%;display:block}
+.rec{background:#b00020;color:#fff}.rec.on{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.55}}
+textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px;font-family:sans-serif}
+.composer{display:flex;gap:8px;align-items:flex-end;margin-top:10px;position:relative}
+.plusbtn{flex:0 0 auto;width:46px;height:46px;border-radius:50%;background:#e8eef2;color:#0b3d5c;font-size:26px;line-height:1;padding:0}
+.composer textarea{flex:1;margin:0;border-radius:22px;resize:none;max-height:110px}
+.sendbtn{flex:0 0 auto;height:46px;border-radius:999px;background:#0b3d5c;color:#fff;padding:0 20px;font-size:15px}
+.plusmenu{display:none;position:absolute;left:0;bottom:56px;background:#fff;border:1.5px solid #d7e3ec;border-radius:14px;box-shadow:0 6px 24px rgba(0,0,0,.16);padding:8px;z-index:5;min-width:210px}
+.plusmenu.open{display:block}.plusmenu button{display:block;width:100%;text-align:left;background:#fff;color:#0b3d5c;padding:11px 12px}
+.plusmenu button:hover{background:#eef5fa}
+#helpPhotoPreview{display:none;margin-top:8px}#helpPhotoPreview img{max-height:140px;border-radius:10px}
+.chathead{display:flex;align-items:center;gap:10px}.chathead h3{flex:1;margin:8px 0}
+.bubble{border-radius:18px}.bubble.student{border-bottom-left-radius:5px}.bubble.admin{border-bottom-right-radius:5px}
+</style></head><body>
+<header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
+<main>
+<div class="card" id="loginCard">
+<h2>Admin Login</h2>
+<input id="pw" type="password" placeholder="Admin password">
+<div class="err" id="err"></div>
+<button class="big" onclick="login()">Login</button>
+</div>
+<div id="panel" style="display:none">
+<div class="card"><h2>Updates</h2>
+<p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
+<button class="ghost" onclick="loadActivity()">Refresh Updates</button>
+<div id="activityList">Loading...</div></div>
+<div class="card"><h2>Contact Settings</h2>
+<p class="hint">WhatsApp number and email shown in the app under "Contact with us". Students tap to chat on WhatsApp or send email.</p>
+<label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
+<label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
+<button class="btn" onclick="saveWaSetting()">Save Contact Settings</button>
+<div id="waSettingMsg" class="hint"></div></div>
+<div class="card"><h2>Teacher Panel (Home)</h2>
+<p class="hint">Teacher cards shown on the app Home screen, sliding left-right. Add photo, name, introduction and where the teacher studied.</p>
+<input id="tName" placeholder="Teacher name">
+<textarea id="tIntro" rows="2" placeholder="Teacher introduction"></textarea>
+<input id="tStudied" placeholder="Studied at, e.g. DUET">
+<label>Teacher photo <input id="tPhoto" type="file" accept="image/*"></label>
+<img id="tPhotoPreview" style="display:none;max-width:220px;border-radius:10px;margin:6px 0">
+<button class="big" onclick="saveTeacher()">Add Teacher</button>
+<div class="err" id="tErr"></div><div id="tList"></div></div>
+<div class="card"><h2>Home Videos &amp; Live Class</h2>
+<p class="hint">Promo videos on the app Home screen. Give a direct https MP4 link or upload a video file (max 60MB).</p>
+<label>Our Services - video URL <input id="hvServices" placeholder="https://...mp4"></label>
+<label>or upload <input id="hvServicesFile" type="file" accept="video/mp4,video/webm"></label>
+<label>How to Buy a Course - video URL <input id="hvBuy" placeholder="https://...mp4"></label>
+<label>or upload <input id="hvBuyFile" type="file" accept="video/mp4,video/webm"></label>
+<h3>Live Class</h3>
+<input id="liveTitle" placeholder="Live class title">
+<input id="liveTime" placeholder="Live class time, e.g. Friday 8:00 PM">
+<input id="liveLink" placeholder="Live class link (https://...)">
+<textarea id="liveNote" rows="2" placeholder="Live class note"></textarea>
+<button class="big" onclick="saveHome()">Save Home Videos &amp; Live Class</button>
+<div class="err" id="hvErr"></div></div>
+<div class="card"><h2>Courses</h2>
+<input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
+<input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
+<input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260">
+<input id="cBkash" placeholder="bKash number for this course (optional)">
+<input id="cNagad" placeholder="Nagad number for this course (optional)">
+<textarea id="cDesc" rows="4" placeholder="Course details: what is included, how it is taught (shown when student taps the course)"></textarea>
+<label>Course book cover photo <input id="cCover" type="file" accept="image/*"></label><img id="cCoverPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
+<button class="big" onclick="addCourse()">Add Course</button>
+<div class="err" id="cErr"></div><div id="cList"></div></div>
+<div class="card"><h2>Shop Products</h2>
+<p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit name, price and photo here.</p>
+<input id="prName" placeholder="Product name, e.g. RAC Book">
+<input id="prPrice" type="number" placeholder="Price (taka), e.g. 300">
+<input id="prOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 450">
+<input id="prBkash" placeholder="bKash number for this product (optional)">
+<input id="prNagad" placeholder="Nagad number for this product (optional)">
+<textarea id="prDesc" rows="3" placeholder="Product details"></textarea>
+<label>Product photo <input id="prPhoto" type="file" accept="image/*"></label>
+<img id="prPhotoPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
+<button class="big" id="prSaveBtn" onclick="saveProduct()">Add Product</button>
+<div class="err" id="prErr"></div><div id="prList"></div>
+<h3>Product Orders (payment proof)</h3><div id="prOrders"></div></div>
+<div class="card"><h2>Activation Code Generator</h2>
+<p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats and works for one account only. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
+<input id="gName" placeholder="Student name">
+<select id="gCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
+<input id="gPrefix" placeholder="Prefix, e.g. RAC">
+<input id="gSuffix" placeholder="Suffix, e.g. WALIUR">
+<button class="big" onclick="genCode()">Generate Code</button>
+<div class="err" id="gErr"></div><div id="gResult"></div><div id="gList"></div></div>
+<div class="card"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
+<p class="hint">Students tap <b>Help</b> in the app and write here. Each student has a separate thread - tap a thread to read and reply.</p>
+<p class="hint" id="helpSummary"></p>
+<button class="ghost" onclick="loadHelp()">Refresh Messages</button>
+<div id="helpList">Loading...</div>
+<div id="helpThread" style="display:none">
+<div class="chathead"><button class="ghost" onclick="closeHelpThread()">← Back</button><h3 id="helpThreadTitle"></h3></div>
+<div class="chatbox" id="helpChat"></div>
+<div id="helpPhotoPreview"><img id="helpPhotoImg" alt="photo preview"> <button class="ghost" onclick="clearHelpPhoto()">Remove Photo</button></div>
+<div id="voicePreview"></div>
+<div class="err" id="helpErr"></div>
+<div class="composer">
+<button class="plusbtn" id="adminPlusBtn" aria-label="Add photo or voice" onclick="togglePlusMenu()">+</button>
+<div class="plusmenu" id="plusMenu">
+<button onclick="pickHelpPhoto()">🖼 Photo</button>
+<button class="rec" id="recBtn" onclick="toggleRecord()">🎙 Record Voice</button>
+<button onclick="document.getElementById('voiceFile').click()">🎵 Upload Audio</button>
+</div>
+<input id="helpPhotoFile" type="file" accept="image/*" style="display:none">
+<input id="voiceFile" type="file" accept="audio/*" style="display:none">
+<textarea id="helpReply" rows="1" placeholder="Write your reply..."></textarea>
+<button class="sendbtn" onclick="sendHelpReply()">Send</button>
+</div>
+</div></div>
+<div class="card"><h2>Students</h2>
+<p class="hint">Students who signed up but did not buy the course are in the <b>Did Not Buy</b> tab - tap the phone number to call, or tap WhatsApp to chat.</p>
+<div class="tabs" id="tabs"></div><div id="users">Loading...</div></div>
+<div class="card"><h2>Add New Class Video (Teacher)</h2>
+<select id="vCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
+<input id="vTitle" placeholder="Class title, e.g. Live Class 1 - Vapour Compression">
+<input id="vUrl" placeholder="Video URL (https://...) - leave empty if uploading a file">
+<input id="vFile" type="file" accept="video/mp4,video/webm">
+<button class="big" onclick="addVideo()">Add Video</button>
+<div class="err" id="vErr"></div><div id="vList"></div></div>
+</div>
+</main>
+<script>
+let tok=localStorage.getItem('adminTok')||'';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-Type':'application/json',
+  ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
+  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j;}
+async function login(){try{const j=await api('/api/admin/login',{method:'POST',
+  body:JSON.stringify({password:$('pw').value})});
+  tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
+function show(){loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadCodes();loadHelp();loadProducts();}
+let allUsers=[],allCourses=[],curFilter='all';
+
+let allProducts=[],editProductId='',productPhotoData='';
+function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
+ const img=new Image();img.onload=()=>{const c=document.createElement('canvas'),sc=Math.min(1,900/img.width);
+  c.width=img.width*sc;c.height=img.height*sc;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  cb(c.toDataURL('image/jpeg',0.82));URL.revokeObjectURL(img.src);};
+ img.src=URL.createObjectURL(f);}
+$('prPhoto').onchange=()=>readImg($('prPhoto'),d=>{productPhotoData=d;
+ $('prPhotoPreview').src=d;$('prPhotoPreview').style.display=d?'block':'none';});
+async function loadProducts(){try{const j=await api('/api/admin/products');
+ allProducts=j.products||[];
+ $('prList').innerHTML=allProducts.length?allProducts.map(pr=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
+  <b>${esc(pr.name)}</b> - ${pr.oldPrice?'<s>'+pr.oldPrice+' taka</s> ':''}${pr.price} taka - ${pr.orders||0} order(s)<br>
+  <small>${esc(pr.description||'')}</small><br>
+  <button class="ghost" onclick="editProduct('${pr.id}')">Edit</button>
+  <button class="bad" onclick="if(confirm('Delete this product?'))delProduct('${pr.id}')">Delete</button></div>`).join(''):'<p>No products yet.</p>';
+ $('prOrders').innerHTML=(j.orders&&j.orders.length)?j.orders.map(o=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
+  <b>${esc(o.productName)}</b> - ${o.price} taka<br>${esc(o.name||'')} ${esc(o.email)} ${esc(o.phone||'')}<br>
+  <small>${new Date(o.at).toLocaleString()} - ${esc(o.status)}</small><br>
+  <button class="ghost" onclick="viewProductProof('${o.id}')">View Proof</button></div>`).join(''):'<p>No product orders yet.</p>';
+ }catch(e){$('prErr').textContent=e.message;}}
+function editProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr)return;editProductId=id;
+ $('prName').value=pr.name;$('prPrice').value=pr.price;$('prOldPrice').value=pr.oldPrice||'';
+ $('prBkash').value=pr.bkash||'';$('prNagad').value=pr.nagad||'';$('prDesc').value=pr.description||'';
+ productPhotoData='';$('prPhoto').value='';$('prSaveBtn').textContent='Save Product';
+ $('prErr').textContent='Editing '+pr.name+' - change and tap Save Product.';}
+async function saveProduct(){try{$('prErr').textContent='';
+ await api('/api/admin/products',{method:'POST',body:JSON.stringify({id:editProductId||undefined,
+  name:$('prName').value.trim(),price:$('prPrice').value,oldPrice:$('prOldPrice').value,
+  bkash:$('prBkash').value.trim(),nagad:$('prNagad').value.trim(),description:$('prDesc').value.trim(),
+  photo:productPhotoData||undefined})});
+ editProductId='';productPhotoData='';$('prName').value='';$('prPrice').value='';$('prOldPrice').value='';
+ $('prBkash').value='';$('prNagad').value='';$('prDesc').value='';$('prPhoto').value='';
+ $('prPhotoPreview').style.display='none';$('prSaveBtn').textContent='Add Product';
+ $('prErr').textContent='Product saved.';loadProducts();}catch(e){$('prErr').textContent=e.message;}}
+async function delProduct(id){await api('/api/admin/products/delete',{method:'POST',body:JSON.stringify({id})});loadProducts();}
+async function viewProductProof(id){const r=await fetch('/api/admin/product-proof?id='+encodeURIComponent(id),
+ {headers:{Authorization:'Bearer '+tok}});
+ if(!r.ok){alert('No proof found');return;}
+ const b=await r.blob();window.open(URL.createObjectURL(b),'_blank');}
+let allTeachers=[],editTeacherId='',teacherPhotoData='';
+function readImg(file,cb,maxW){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');
+ const sc=Math.min(1,(maxW||800)/img.width);c.width=img.width*sc;c.height=img.height*sc;
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',0.82));};
+ img.src=URL.createObjectURL(file);}
+document.addEventListener('change',e=>{if(e.target.id==='tPhoto'&&e.target.files[0])
+ readImg(e.target.files[0],d=>{teacherPhotoData=d;$('tPhotoPreview').src=d;$('tPhotoPreview').style.display='block';});});
+async function loadTeachers(){try{const j=await api('/api/admin/teachers');allTeachers=j.teachers||[];
+ $('tList').innerHTML=allTeachers.map(t=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
+  ${t.photo?`<img src="${t.photo}" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block">`:'<div style="font-size:44px">🎓</div>'}
+  <p><b>${esc(t.name)}</b><br>${esc(t.intro||'')}<br><b>${esc(t.studiedAt||'')}</b></p>
+  <button class="ghost" onclick="editTeacher('${t.id}')">Edit</button>
+  <button class="bad" onclick="if(confirm('Delete this teacher?'))delTeacher('${t.id}')">Delete</button></div>`).join('')||'<p>No teachers yet.</p>';
+ }catch(e){$('tErr').textContent=e.message;}}
+function editTeacher(id){const t=allTeachers.find(x=>x.id===id);if(!t)return;editTeacherId=id;
+ $('tName').value=t.name||'';$('tIntro').value=t.intro||'';$('tStudied').value=t.studiedAt||'';
+ teacherPhotoData='';$('tErr').textContent='Editing '+t.name+' - change and tap Save Teacher.';
+ document.querySelectorAll('#panel .big').forEach(b=>{if(b.textContent==='Add Teacher')b.textContent='Save Teacher';});
+ window.scrollTo(0,0);}
+async function saveTeacher(){try{$('tErr').textContent='';
+ await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({id:editTeacherId||undefined,
+  name:$('tName').value.trim(),intro:$('tIntro').value.trim(),studiedAt:$('tStudied').value.trim(),photo:teacherPhotoData})});
+ editTeacherId='';teacherPhotoData='';$('tName').value='';$('tIntro').value='';$('tStudied').value='';$('tPhoto').value='';
+ $('tPhotoPreview').style.display='none';$('tErr').textContent='Teacher saved.';loadTeachers();
+ }catch(e){$('tErr').textContent=e.message;}}
+async function delTeacher(id){await api('/api/admin/teachers/delete',{method:'POST',body:JSON.stringify({id})});loadTeachers();}
+async function loadHomeSettings(){try{const j=await api('/api/admin/home');const h=j.home||{};
+ $('hvServices').value=h.servicesVideoUrl||'';$('hvBuy').value=h.buyVideoUrl||'';
+ const l=h.liveClass||{};$('liveTitle').value=l.title||'';$('liveTime').value=l.time||'';
+ $('liveLink').value=l.link||'';$('liveNote').value=l.note||'';
+ const up=[h.servicesVideoFile&&'Seba video uploaded',h.buyVideoFile&&'Buy video uploaded'].filter(Boolean);
+ if(up.length)$('hvErr').textContent=up.join(' · ');
+ }catch(e){$('hvErr').textContent=e.message;}}
+function fileData(input){return new Promise(res=>{const f=input.files[0];if(!f)return res('');
+ const r=new FileReader();r.onload=()=>res(r.result);r.onerror=()=>res('');r.readAsDataURL(f);});}
+async function saveHome(){try{$('hvErr').textContent='Saving...';
+ const body={servicesVideoUrl:$('hvServices').value.trim(),
+  buyVideoUrl:$('hvBuy').value.trim(),
+  liveClass:{title:$('liveTitle').value.trim(),time:$('liveTime').value.trim(),
+   link:$('liveLink').value.trim(),note:$('liveNote').value.trim()}};
+ body.servicesVideoData=await fileData($('hvServicesFile'));
+ body.buyVideoData=await fileData($('hvBuyFile'));
+ await api('/api/admin/home',{method:'POST',body:JSON.stringify(body)});
+ $('hvErr').textContent='Home videos and live class saved.';loadHomeSettings();
+ }catch(e){$('hvErr').textContent=e.message;}}
+async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
+ try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:c.name,price:c.price,
+  oldPrice:c.oldPrice,bkash:c.bkash||'',nagad:c.nagad||'',description:document.getElementById('desc-'+id).value.trim()})});
+  $('cErr').textContent='Course details saved.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
+async function loadActivity(){try{const j=await api('/api/admin/activity');
+  const icons={profile:'✎',signup:'👤',proof:'🧾',code:'🔑',help:'💬',verify:'✉'};
+  $('activityList').innerHTML=(j.activity&&j.activity.length)?j.activity.map(a=>
+   `<p style="border-bottom:1px solid #e3ebf1;padding:8px 0;margin:0">${icons[a.type]||'•'} <b>${esc(a.type)}</b> - ${esc(a.detail)}<br><small>${esc(a.email)} · ${new Date(a.at).toLocaleString()}</small></p>`).join('')
+   :'<p>No updates yet.</p>';
+ }catch(e){$('activityList').textContent=e.message;}}
+async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];
+  $('cList').innerHTML=allCourses.length?'<h3>All courses</h3>'+allCourses.map(c=>
+   `<div style="margin:12px 0"><img src="${c.cover||''}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b><br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
+    · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
+    ${c.id!=='rac'?`<button class="bad" onclick="if(confirm('Delete this course?'))delCourse('${c.id}')">Delete</button>`:''}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
+   <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
+   <button class="ghost" onclick="saveDesc('${c.id}')">Save Course Details</button></div>`).join('')
+   :'<p>No courses yet.</p>';
+  $('vCourse').innerHTML=allCourses.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  $('gCourse').innerHTML=$('vCourse').innerHTML;
+  renderUsers();
+ }catch(e){$('cErr').textContent=e.message;}}
+let newCoverData='';
+function readCover(file,cb){const img=new Image();img.onload=()=>{const c=document.createElement('canvas');
+ const sc=Math.min(1,960/img.width);c.width=img.width*sc;c.height=img.height*sc;
+ c.getContext('2d').drawImage(img,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',0.82));};
+ img.src=URL.createObjectURL(file);}
+document.addEventListener('change',e=>{if(e.target.id==='cCover'&&e.target.files[0])
+ readCover(e.target.files[0],d=>{newCoverData=d;$('cCoverPreview').src=d;$('cCoverPreview').style.display='block';});});
+async function changeCover(id,input){if(!input.files[0])return;const c=allCourses.find(x=>x.id===id);if(!c)return;
+ readCover(input.files[0],async d=>{try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify(
+  {id:c.id,name:c.name,price:c.price,oldPrice:c.oldPrice,bkash:c.bkash||'',nagad:c.nagad||'',cover:d})});
+  $('cErr').textContent='Cover updated.';loadCourses();}catch(e){$('cErr').textContent=e.message;}});}
+async function addCourse(){try{$('cErr').textContent='';
+  await api('/api/admin/courses',{method:'POST',body:JSON.stringify({
+    name:$('cName').value.trim(),price:+$('cPrice').value||0,
+    oldPrice:+$('cOldPrice').value||null,bkash:$('cBkash').value.trim(),nagad:$('cNagad').value.trim(),description:$('cDesc').value.trim(),cover:newCoverData})});
+  $('cDesc').value='';$('cName').value='';$('cPrice').value='';$('cOldPrice').value='';$('cBkash').value='';$('cNagad').value='';$('cCover').value='';newCoverData='';$('cCoverPreview').style.display='none';
+  $('cErr').textContent='Course added.';loadCourses();
+ }catch(e){$('cErr').textContent=e.message;}}
+async function delCourse(id){await api('/api/admin/courses/delete',{method:'POST',
+  body:JSON.stringify({id})});loadCourses();}
+const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
+function catOf(u){ if(u.blocked)return'blocked';
+  if(u.status==='approved')return'approved';
+  if(u.status==='proof_pending'||u.status==='code_pending')return'proofPending';
+  if(u.status==='pending'&&!u.hasProof)return'notBought';
+  return'other'; }
+function countsOf(){const c={all:allUsers.length,notBought:0,proofPending:0,approved:0,blocked:0};
+  allUsers.forEach(u=>{const k=catOf(u);if(c[k]!=null)c[k]++;});return c;}
+function renderTabs(){const c=countsOf();
+  $('tabs').innerHTML=FILTERS.map(([k,label])=>
+   `<button class="tab ${curFilter===k?'active':''}" onclick="setFilter('${k}')">${label} (${c[k]})</button>`).join('');}
+function setFilter(k){curFilter=k;renderTabs();renderUsers();}
+function phoneLinks(raw){const d=String(raw||'').replace(/\D/g,'');
+  let local=d; if(local.startsWith('880'))local='0'+local.slice(3);
+  if(!/^01[3-9]\d{8}$/.test(local))return esc(raw||'—');
+  const intl='880'+local.slice(1);
+  return `<a class="phone" href="tel:+${intl}">${esc(local)}</a><br>
+   <a class="callbtn call" href="tel:+${intl}">📞 Call</a>
+   <a class="callbtn wa" target="_blank" rel="noopener" href="https://wa.me/${intl}">WhatsApp</a>`;}
+function renderUsers(){
+  const users=curFilter==='all'?allUsers:allUsers.filter(u=>catOf(u)===curFilter);
+  if(!allUsers.length){$('users').innerHTML='No one has signed up yet.';return;}
+  if(!users.length){$('users').innerHTML='No students in this tab yet.';return;}
+  $('users').innerHTML='<table><tr><th>Student</th><th>Phone / Contact</th><th>Sign up / Device</th><th>Courses / Payment Proof</th><th>Action</th></tr>'+
+   users.map(u=>{const p=u.profile||{};return `<tr>
+   <td>${p.photo?`<img class="avatar" src="${p.photo}" alt="profile">`:''}
+   <span class="lbl">Name</span><br><b>${esc(p.name||'—')}</b><br>
+   <span class="lbl">Board Roll</span><br>${esc(p.boardRoll||'—')}<br>
+   <span class="lbl">Gmail</span><br>${esc(u.email)}<br>${u.verified===false?'<span class="badge rejected">Unverified Gmail</span>':'<span class="badge approved">Verified Gmail</span>'}</td>
+   <td><span class="lbl">Phone Number</span><br>${phoneLinks(p.phone)}<br>
+   <span class="lbl">Institute</span><br>${esc(p.institute||'—')}<br>
+   <span class="lbl">Semester</span><br>${esc(p.semester||'—')}<br>
+   <span class="lbl">Parents Name</span><br>${esc(p.parentsName||'—')}<br>
+   <span class="lbl">Parents Number</span><br>${phoneLinks(p.parentsNumber)}</td>
+   <td>${new Date(u.createdAt).toLocaleString()}<br>
+   <span class="lbl">Device ID</span><br><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small><br>
+   <span class="lbl">Last login</span><br>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</td>
+   <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${(allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]).map(c=>{
+     const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
+     return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
+     <span class="badge ${e.status}">${({pending:'Pending',proof_pending:'Proof Pending',code_pending:'Code Pending Approval',approved:'Approved',rejected:'Rejected'}[e.status]||e.status)}</span><br>
+     ${e.activationCode?`<br><span class="lbl">Activation code</span><br><b>${esc(e.activationCode)}</b><br>`:''}
+     ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
+     <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
+     <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
+   <td>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`
+              :`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
+   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button>
+   </td></tr>`;}).join('')+'</table>';}
+async function loadUsers(){try{const j=await api('/api/admin/users');
+  allUsers=j.users||[]; if(j.courses)allCourses=j.courses;
+  renderTabs();renderUsers();
+ }catch(e){$('users').textContent=e.message;}}
+async function viewProof(email,courseId,btn){
+  const r=await fetch('/api/admin/proof?email='+encodeURIComponent(email)+'&courseId='+encodeURIComponent(courseId||'rac'),
+    {headers:{Authorization:'Bearer '+tok}});
+  const b=await r.blob(); const img=document.createElement('img');
+  img.className='proof'; img.src=URL.createObjectURL(b);
+  btn.replaceWith(img);}
+async function act(email,action,courseId){await api('/api/admin/action',{method:'POST',
+  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();}
+let allCodes=[];
+async function loadCodes(){try{const j=await api('/api/admin/codes');
+  allCodes=j.codes||[];
+  if(j.settings){if(!$('gPrefix').value)$('gPrefix').value=j.settings.prefix||'RAC';
+    if(!$('gSuffix').value)$('gSuffix').value=j.settings.suffix||'WALIUR';}
+  $('gList').innerHTML=allCodes.length?'<h3>Generated codes</h3><table><tr><th>Code</th><th>Student</th><th>Course</th><th>Created</th><th>Status</th><th>Used By</th><th></th></tr>'+
+   allCodes.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.studentName)}</td>
+    <td>${esc((allCourses.find(x=>x.id===c.courseId)||{}).name||c.courseId)}</td>
+    <td>${new Date(c.createdAt).toLocaleString()}</td>
+    <td><span class="badge ${c.status}">${({unused:'Unused',used:'Used - Pending Approval',approved:'Approved'}[c.status]||c.status)}</span></td>
+    <td>${esc(c.usedBy||'—')}</td>
+    <td>${c.status==='unused'?`<button class="bad" onclick="if(confirm('Delete this unused code?'))delCode('${esc(c.code)}')">Delete</button>`:''}</td></tr>`).join('')+'</table>'
+   :'<p>No codes generated yet.</p>';
+ }catch(e){$('gErr').textContent=e.message;}}
+async function genCode(){try{$('gErr').textContent='';
+  const j=await api('/api/admin/codes',{method:'POST',body:JSON.stringify({
+    studentName:$('gName').value.trim(),courseId:$('gCourse').value||'rac',
+    prefix:$('gPrefix').value.trim(),suffix:$('gSuffix').value.trim()})});
+  $('gResult').innerHTML=`<p>Code for <b>${esc(j.code.studentName)}</b>:<br>
+   <span style="font-size:22px;font-weight:800;letter-spacing:1px">${esc(j.code.code)}</span>
+   <button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(j.code.code)}')">Copy</button></p>`;
+  $('gName').value='';loadCodes();
+ }catch(e){$('gErr').textContent=e.message;}}
+async function delCode(code){await api('/api/admin/codes/delete',{method:'POST',
+  body:JSON.stringify({code})});loadCodes();}
+async function loadVideos(){const {videos}=await api('/api/admin/videos');
+  $('vList').innerHTML=videos.length?'<h3>Added class videos</h3>'+videos.map(v=>
+   `<p><b>${esc(v.title)}</b> <small>${esc((allCourses.find(c=>c.id===(v.courseId||'rac'))||{}).name||v.courseId||'rac')} · ${new Date(v.createdAt).toLocaleString()}</small>
+    <button class="bad" onclick="delVideo('${v.id}')">Delete</button></p>`).join('')
+   :'<p>No class videos added yet.</p>';}
+async function delVideo(id){await api('/api/admin/videos/delete',{method:'POST',
+  body:JSON.stringify({id})});loadVideos();}
+function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();
+  r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
+async function addVideo(){try{$('vErr').textContent='Uploading...';
+  const f=$('vFile').files[0];
+  const payload={title:$('vTitle').value.trim(),url:$('vUrl').value.trim(),courseId:$('vCourse').value||'rac'};
+  if(f){ if(f.size>60*1024*1024) throw new Error('Video is over 60MB, please use a URL.');
+    payload.fileData=await readFile(f); payload.fileName=f.name; }
+  await api('/api/admin/videos',{method:'POST',body:JSON.stringify(payload)});
+  $('vErr').textContent='Video added.';$('vTitle').value='';$('vUrl').value='';$('vFile').value='';
+  loadVideos();}catch(e){$('vErr').textContent=e.message;}}
+
+let helpEmail='';
+async function loadHelp(){try{const j=await api('/api/admin/help');
+  const badge=$('helpUnread');
+  badge.style.display=j.unread?'inline-block':'none';badge.textContent=j.unread+' new';
+  $('helpSummary').textContent=(j.totalStudents||0)+' student(s) sent '+(j.totalStudentMessages||0)+
+    ' message(s) · '+(j.totalMessages||0)+' total in threads · '+(j.unread||0)+' unread';
+  $('helpList').innerHTML=j.threads.length?j.threads.map(t=>
+   `<div class="thread" onclick="openHelpThread('${esc(t.email)}')">
+    <b>${esc(t.name||'Student')}</b> ${t.unread?`<span class="unread">${t.unread} new</span>`:''}<br>
+    <small>${esc(t.email)}${t.phone?' · '+esc(t.phone):''}${t.boardRoll?' · Roll '+esc(t.boardRoll):''}</small><br>
+    <small>${t.studentMessages} message(s) from student · ${t.total} total${t.unread?' · '+t.unread+' unread':''}</small><br>
+    <span>${t.lastFrom==='admin'?'You: ':''}${esc(t.lastMessage.slice(0,120))}</span><br>
+    <small>${new Date(t.lastAt).toLocaleString()}</small></div>`).join('')
+   :'<p>No Help messages yet.</p>';
+ }catch(e){$('helpList').textContent=e.message;}}
+async function openHelpThread(email){try{helpEmail=email;$('helpErr').textContent='';
+  const j=await api('/api/admin/help/thread?email='+encodeURIComponent(email));
+  $('helpThread').style.display='block';$('helpList').style.display='none';
+  $('helpThreadTitle').textContent=(j.student.name||'Student')+' - '+j.student.email+(j.student.phone?' - '+j.student.phone:'');
+  $('helpChat').innerHTML=j.messages.length?j.messages.map(m=>
+   `<div class="bubble ${m.from}">${m.image?`<img src="${m.image}" alt="photo">`:''}${m.voiceId?`<audio controls src="/api/help/voice/${m.voiceId}?tok=${encodeURIComponent(tok)}"></audio>`:''}${esc(m.text)}<small>${m.from==='admin'?'You (Admin)':'Student'} · ${new Date(m.at).toLocaleString()}</small></div>`).join('')
+   :'<p>No messages in this thread yet.</p>';
+  $('helpChat').scrollTop=$('helpChat').scrollHeight;
+  $('helpThread').scrollIntoView({behavior:'smooth'});
+  loadHelp();
+ }catch(e){$('helpErr').textContent=e.message;}}
+let recordedVoice='',helpPhotoData='';
+function togglePlusMenu(){$('plusMenu').classList.toggle('open');}
+function pickHelpPhoto(){$('plusMenu').classList.remove('open');$('helpPhotoFile').click();}
+function clearHelpPhoto(){helpPhotoData='';$('helpPhotoFile').value='';$('helpPhotoPreview').style.display='none';}
+function closeHelpThread(){$('helpThread').style.display='none';$('helpList').style.display='block';helpEmail='';loadHelp();}
+$('helpPhotoFile').onchange=e=>{const f=e.target.files[0];if(!f)return;
+  const img=new Image();img.onload=()=>{const c=document.createElement('canvas'),sc=Math.min(1,900/img.width);
+    c.width=img.width*sc;c.height=img.height*sc;c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    helpPhotoData=c.toDataURL('image/jpeg',0.75);$('helpPhotoImg').src=helpPhotoData;
+    $('helpPhotoPreview').style.display='block';URL.revokeObjectURL(img.src);};
+  img.src=URL.createObjectURL(f);};
+$('helpReply').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendHelpReply();}});
+function readFileData(f){return new Promise((res,rej)=>{const r=new FileReader();
+  r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
+async function sendHelpReply(){try{const text=$('helpReply').value.trim();
+  if(!helpEmail)throw new Error('Open a student thread first.');
+  let voiceData=recordedVoice||'';
+  const vf=$('voiceFile').files[0];
+  if(!voiceData&&vf){ if(vf.size>10*1024*1024)throw new Error('Voice file is over 10MB.');
+    voiceData=await readFileData(vf); }
+  if(!text&&!voiceData&&!helpPhotoData)throw new Error('Please write a reply, add a photo, or record a voice message.');
+  await api('/api/admin/help/reply',{method:'POST',body:JSON.stringify({email:helpEmail,text,voiceData:voiceData||undefined,image:helpPhotoData||undefined})});
+  $('helpReply').value='';recordedVoice='';$('voiceFile').value='';$('voicePreview').innerHTML='';clearHelpPhoto();$('plusMenu').classList.remove('open');
+  openHelpThread(helpEmail);
+ }catch(e){$('helpErr').textContent=e.message;}}
+let mediaRec=null,recChunks=[];
+async function toggleRecord(){
+  const btn=$('recBtn');
+  if(mediaRec&&mediaRec.state==='recording'){mediaRec.stop();return;}
+  if(!navigator.mediaDevices||!window.MediaRecorder){
+    $('helpErr').textContent='Voice recording is not supported in this browser. Please upload an audio file instead.';return;}
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    recChunks=[];mediaRec=new MediaRecorder(stream);
+    mediaRec.ondataavailable=e=>{if(e.data.size)recChunks.push(e.data);};
+    mediaRec.onstop=async()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      btn.textContent='🎙 Record Voice';btn.classList.remove('on');
+      const blob=new Blob(recChunks,{type:mediaRec.mimeType||'audio/webm'});
+      recordedVoice=await readFileData(blob);
+      $('voicePreview').innerHTML='<p class="hint">Voice ready - tap Send:</p><audio controls src="'+URL.createObjectURL(blob)+'"></audio>';
+    };
+    mediaRec.start();
+    btn.textContent='⏹ Stop Recording';btn.classList.add('on');$('helpErr').textContent='';
+  }catch(e){$('helpErr').textContent='Microphone permission was not given. Please allow it or upload an audio file.';}
+}
+
+if(tok) show();
+
+async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';}catch(e){}}
+async function saveWaSetting(){const v=document.getElementById('waSetting').value.trim();const em=document.getElementById('emailSetting').value.trim();
+ try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em})});
+ document.getElementById('waSetting').value=j.settings.whatsappNumber||'';
+ document.getElementById('emailSetting').value=j.settings.contactEmail||'';
+ document.getElementById('waSettingMsg').textContent='Saved. Students will see this contact info in the app.';}
+ catch(e){document.getElementById('waSettingMsg').textContent=e.message;}}
+</script></body></html>

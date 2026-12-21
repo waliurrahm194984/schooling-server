@@ -1,0 +1,781 @@
+// Schooling server — zero external dependencies, Node >= 18
+// Env: PORT, ADMIN_PASSWORD, ADMIN_EMAIL, TOKEN_SECRET,
+//      SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR
+const http = require('http'), fs = require('fs'), path = require('path'),
+      crypto = require('crypto'), net = require('net'), tls = require('tls');
+
+const PORT = process.env.PORT || 3000;
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(path.join(DATA_DIR, 'proofs'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'videos'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'voice'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'covers'), {recursive:true});
+fs.mkdirSync(path.join(DATA_DIR, 'promo'), {recursive:true});
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
+try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
+if(!Array.isArray(db.courses)) db.courses=[];
+if(!db.courses.find(c=>c.id==='rac'))
+  db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
+    price:100,oldPrice:260,bkash:'',nagad:'',createdAt:new Date().toISOString()});
+if(!Array.isArray(db.videos)) db.videos=[];
+if(!Array.isArray(db.activationCodes)) db.activationCodes=[];
+if(!Array.isArray(db.messages)) db.messages=[];
+if(!Array.isArray(db.activity)) db.activity=[];
+function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
+  if(db.activity.length>1000)db.activity.length=1000;}
+if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
+if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
+if(!Array.isArray(db.teachers)||!db.teachers.length) db.teachers=[
+ {id:'t1',name:'Waliur Sir',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'DUET (placeholder - edit from admin)',photo:''},
+ {id:'t2',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
+ {id:'t3',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''}];
+if(!db.home) db.home={};
+db.home={servicesVideoUrl:'',accountVideoUrl:'',buyVideoUrl:'',servicesVideoFile:'',accountVideoFile:'',buyVideoFile:'',
+ liveClass:{title:'Live Class',time:'Time will be announced soon',link:'',note:'Live class link and time will appear here.'},...db.home};
+if(!db.home.liveClass) db.home.liveClass={title:'Live Class',time:'',link:'',note:''};
+const RAC_DESC='Video classes and notes for Refrigeration and Air Conditioning (RAC), Chapters 1 to 6. Every topic is explained with an animation video following the book figure, with a 10-mark answer note. Chapters 7 to 10 are coming soon.';
+db.courses.forEach(c=>{if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
+if(!Array.isArray(db.products)||!db.products.length) db.products=[
+ {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
+ {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
+if(!Array.isArray(db.productOrders)) db.productOrders=[];
+if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'WALIUR'};
+db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; });
+// Per-course enrollment; legacy user.status/proofFile mirror the RAC course.
+function enrollment(u,courseId){
+  if(!u.enrollments) u.enrollments={};
+  if(!u.enrollments[courseId]) u.enrollments[courseId]= courseId==='rac'
+    ? {status:u.status||'pending',proofFile:u.proofFile||null,proofAt:u.proofAt||null,approvedAt:u.approvedAt||null}
+    : {status:'pending',proofFile:null,proofAt:null,approvedAt:null};
+  return u.enrollments[courseId];
+}
+function syncLegacy(u){ const e=enrollment(u,'rac');
+  u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
+Object.values(db.users||{}).forEach(u=>{ enrollment(u,'rac'); syncLegacy(u); });
+let saveTimer=null;
+function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{
+  const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, JSON.stringify(db,null,1));
+  fs.renameSync(tmp, DB_FILE); }, 50); }
+
+let ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
+if (!ADMIN_PASSWORD) {
+  const f = path.join(DATA_DIR,'admin-password.txt');
+  try { ADMIN_PASSWORD = fs.readFileSync(f,'utf8').trim(); }
+  catch(e){ ADMIN_PASSWORD = crypto.randomBytes(9).toString('base64url');
+    fs.writeFileSync(f, ADMIN_PASSWORD+'\n', {mode:0o600});
+    console.log('ADMIN_PASSWORD not set; generated one saved to', f); }
+}
+const SECRET = process.env.TOKEN_SECRET || crypto.createHash('sha256').update('rac:'+ADMIN_PASSWORD).digest('hex');
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
+
+const b64u = b => Buffer.from(b).toString('base64url');
+function sign(payload){ const p=b64u(JSON.stringify({...payload, exp:Date.now()+365*864e5}));
+  const s=crypto.createHmac('sha256',SECRET).update(p).digest('base64url'); return p+'.'+s; }
+function verify(tok){ if(!tok) return null; const [p,s]=String(tok).split('.'); if(!p||!s) return null;
+  const exp=crypto.createHmac('sha256',SECRET).update(p).digest('base64url');
+  if (s.length!==exp.length || !crypto.timingSafeEqual(Buffer.from(s),Buffer.from(exp))) return null;
+  try{ const o=JSON.parse(Buffer.from(p,'base64url')); return o.exp>Date.now()?o:null; }catch(e){return null;} }
+function hashPw(pw){ const salt=crypto.randomBytes(16).toString('hex');
+  return salt+':'+crypto.scryptSync(pw,salt,64).toString('hex'); }
+function checkPw(pw,stored){ const [salt,h]=String(stored).split(':'); if(!salt||!h) return false;
+  const c=crypto.scryptSync(pw,salt,64).toString('hex');
+  return c.length===h.length && crypto.timingSafeEqual(Buffer.from(c),Buffer.from(h)); }
+
+// ---- email notify: SMTP if configured, else log + queue file ----
+function notify(subject, text){
+  const line = `[${new Date().toISOString()}] ${subject} :: ${text}\n`;
+  fs.appendFileSync(path.join(DATA_DIR,'mail-queue.log'), line);
+  console.log('NOTIFY:', subject, '-', text);
+  if (!process.env.SMTP_HOST || !ADMIN_EMAIL) return;
+  sendSmtp(subject, text).catch(e=>console.log('SMTP failed:', e.message));
+}
+function schoolingMailHtml(title,bodyHtml){
+  return `<!DOCTYPE html><html><body style="margin:0;padding:0;background:#f4f6f8;font-family:Arial,Helvetica,sans-serif">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f6f8;padding:28px 12px"><tr><td align="center">
+  <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:20px;overflow:hidden;box-shadow:0 6px 24px rgba(18,40,75,.16)">
+    <tr><td style="background:linear-gradient(145deg,#12284b,#1d3a66);padding:30px 24px;text-align:center">
+      <div style="font-size:52px;line-height:1">🎓</div>
+      <div style="font-family:'Segoe Script','Comic Sans MS',cursive;font-size:44px;font-weight:700;color:#ffffff;line-height:1.15">School<span style="color:#ffc857">ing</span></div>
+      <div style="font-size:10px;font-weight:700;letter-spacing:3px;color:#c8d6e5;margin-top:6px">LEARN &bull; GROW &bull; SUCCEED</div>
+    </td></tr>
+    <tr><td style="padding:30px 34px 8px;text-align:center">
+      <h1 style="margin:0 0 14px;font-size:24px;color:#12284b">${title}</h1>
+      ${bodyHtml}
+    </td></tr>
+    <tr><td style="padding:18px 34px 28px;text-align:center;color:#7a8a96;font-size:12px;line-height:1.6">
+      Schooling &mdash; Learn &bull; Grow &bull; Succeed<br>
+      এই মেইলটি তুমি Schooling অ্যাপে অ্যাকাউন্ট খোলার কারণে পাঠানো হয়েছে।<br>
+      If you did not create this account, please ignore this email.
+    </td></tr>
+  </table></td></tr></table></body></html>`;
+}
+function verifyMailHtml(name,code){
+  const nm=String(name||'Student').replace(/[<>&"]/g,'');
+  return schoolingMailHtml('Verify Your Gmail',`
+    <p style="font-size:16px;color:#333;line-height:1.7;margin:0 0 8px">আসসালামু আলাইকুম <b>${nm}</b>,<br>
+    Schooling-এ স্বাগতম! তোমার অ্যাকাউন্ট চালু করতে নিচের কোডটি অ্যাপে বসাও।</p>
+    <p style="font-size:14px;color:#555;line-height:1.6;margin:0">Welcome to Schooling! Enter this code in the app to activate your account.</p>
+    <div style="margin:24px auto;padding:18px 10px;max-width:340px;background:#12284b;border-radius:16px">
+      <div style="font-size:42px;font-weight:800;letter-spacing:10px;color:#ffc857">${code}</div>
+    </div>
+    <p style="font-size:14px;color:#b00020;font-weight:700;margin:0 0 10px">কোডটি ১০ মিনিটের মধ্যে ব্যবহার করো।<br>
+    <span style="color:#555;font-weight:400">This code expires in 10 minutes. Do not share it with anyone.</span></p>`);
+}
+function welcomeMailHtml(name){
+  const nm=String(name||'Student').replace(/[<>&"]/g,'');
+  return schoolingMailHtml('Welcome to Schooling! 🎉',`
+    <p style="font-size:16px;color:#333;line-height:1.7;margin:0 0 8px">অভিনন্দন <b>${nm}</b>! 🎓<br>
+    তোমার Gmail যাচাই সম্পন্ন হয়েছে, এখন তুমি Schooling অ্যাপে লগইন করে কোর্স দেখতে পারো।</p>
+    <p style="font-size:14px;color:#555;line-height:1.7;margin:0 0 14px">
+    Congratulations! Your Gmail is verified and your account is active.<br>
+    Login to the Schooling app, choose your course, and start learning.</p>
+    <div style="margin:18px auto;padding:16px;max-width:380px;background:#eef5fa;border-radius:14px;color:#12284b;font-size:15px;line-height:1.7">
+      📚 ভিডিও ক্লাস &nbsp;•&nbsp; 📝 নোট &nbsp;•&nbsp; 💬 Help চ্যাট</div>
+    <p style="font-size:14px;color:#333;margin:0">শুভকামনা রইলো!<br><b>— Waliur Sir, Schooling</b></p>`);
+}
+function sendMailTo(to,subject,text,html){
+  if(!process.env.SMTP_HOST) return Promise.resolve(false);
+  const old=ADMIN_EMAIL;
+  return sendSmtpTo(to,subject,text,html).then(()=>true);
+}
+function sendSmtp(subject, text){ return sendSmtpTo(ADMIN_EMAIL,subject,text); }
+function sendSmtpTo(toAddr, subject, text, html){
+  return new Promise((resolve,reject)=>{
+    const host=process.env.SMTP_HOST, port=+(process.env.SMTP_PORT||587);
+    const user=process.env.SMTP_USER||'', pass=process.env.SMTP_PASS||'';
+    const from=process.env.SMTP_FROM||user||'rac-study@localhost';
+    let sock = port===465 ? tls.connect(port,host) : net.connect(port,host);
+    let buf='', step=0;
+    const cmds=[`EHLO rac-study`,
+      ...(port!==465&&process.env.SMTP_SECURE!=='false'?['STARTTLS','EHLO rac-study']:[]),
+      ...(user?['AUTH LOGIN', Buffer.from(user).toString('base64'), Buffer.from(pass).toString('base64')]:[]),
+      `MAIL FROM:<${from}>`, `RCPT TO:<${toAddr}>`, 'DATA',
+      html?`From: Schooling <${from}>\r\nTo: ${toAddr}\r\nSubject: ${subject}\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary="schooling-boundary"\r\n\r\n--schooling-boundary\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n--schooling-boundary\r\nContent-Type: text/html; charset=utf-8\r\n\r\n${html}\r\n--schooling-boundary--\r\n.`
+      :`From: ${from}\r\nTo: ${toAddr}\r\nSubject: ${subject}\r\n\r\n${text}\r\n.`, 'QUIT'];
+    sock.setTimeout(15000,()=>{sock.destroy();reject(new Error('smtp timeout'));});
+    sock.on('error',reject);
+    sock.on('data',d=>{ buf+=d;
+      if(!/\r\n$/.test(buf)) return;
+      const code=parseInt(buf.slice(0,3)); const resp=buf; buf='';
+      if(code>=400) { sock.destroy(); return reject(new Error('smtp '+resp.trim())); }
+      if(step>=cmds.length){ sock.end(); return resolve(); }
+      const cmd=cmds[step++];
+      if(cmd==='STARTTLS'){ sock.write('STARTTLS\r\n');
+        sock.once('data',()=>{ const s2=tls.connect({socket:sock,servername:host});
+          sock.removeAllListeners('data'); sock=s2; attach(); sendNext(); }); return; }
+      sock.write(cmd+'\r\n');
+    });
+    function attach(){ /* re-bind data handler on upgraded socket */
+      sock.on('data',d=>{ buf+=d; if(!/\r\n$/.test(buf)) return;
+        const code=parseInt(buf.slice(0,3)); buf='';
+        if(code>=400){sock.destroy();return reject(new Error('smtp '+code));}
+        sendNext(); }); }
+    function sendNext(){ if(step>=cmds.length){sock.end();return resolve();}
+      sock.write(cmds[step++]+'\r\n'); }
+  });
+}
+
+// ---- http helpers ----
+function send(res, code, obj){ const b=JSON.stringify(obj);
+  res.writeHead(code,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*',
+    'Access-Control-Allow-Headers':'Content-Type,Authorization,X-Device-Id','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS'});
+  res.end(b); }
+function body(req, limit=8*1024*1024){ return new Promise((resolve,reject)=>{
+  let n=0; const chunks=[];
+  req.on('data',c=>{ n+=c.length; if(n>limit){reject(new Error('too large'));req.destroy();} else chunks.push(c); });
+  req.on('end',()=>{ try{resolve(chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{});}catch(e){reject(e);} });
+  req.on('error',reject); }); }
+function normalizePhone(v){ let x=String(v||'').replace(/[\s\-()]/g,'');
+  if(x.startsWith('+880')) x='0'+x.slice(4);
+  else if(x.startsWith('880')) x='0'+x.slice(3);
+  return /^01[3-9]\d{8}$/.test(x)?x:null; }
+const DISPOSABLE=['tempmail','temp-mail','10minutemail','guerrillamail','mailinator','yopmail','throwaway','fakeinbox','sharklasers','getnada','dispostable','maildrop','trashmail'];
+function gmailProblem(em){
+  const m=/^([a-z0-9][a-z0-9.]{4,28}[a-z0-9])@gmail\.com$/.exec(em||'');
+  if(!m) return 'Enter a valid Gmail address.';
+  const local=m[1];
+  if(local.includes('..')) return 'Enter a valid Gmail address.';
+  if(DISPOSABLE.some(d=>em.includes(d))) return 'Disposable or fake email is not allowed. Use your real Gmail.';
+  const flat=local.replace(/\./g,'');
+  if(/^(test|fake|asdf|qwerty|abcd|xyz|admin|user|student|demo|sample|unknown|nobody|none|null|example|temp|temporary|random)/.test(flat))
+    return 'This looks like a fake Gmail. Use your real Gmail.';
+  if(/(.)\1{4,}/.test(flat)||/^(012345|123456|654321|111111|000000)/.test(flat))
+    return 'This looks like a fake Gmail. Use your real Gmail.';
+  if(!/[a-z]/.test(flat)) return 'This looks like a fake Gmail. Use your real Gmail.';
+  return null;
+}
+function issueVerifyCode(u){
+  const code=String(crypto.randomInt(100000,1000000));
+  u.verifyCodeHash=crypto.createHash('sha256').update(u.email+':'+code).digest('hex');
+  u.verifyExpires=Date.now()+10*60*1000; u.verifyAttempts=0;
+  u.verifySentAt=Date.now(); u.verifyResends=(u.verifyResends||0);
+  const smtp=!!process.env.SMTP_HOST;
+  if(smtp) sendMailTo(u.email,'Schooling verification code: '+code,'আসসালামু আলাইকুম '+((u.profile||{}).name||'')+', তোমার Schooling verification code: '+code+' (10 minutes). Welcome to Schooling! Enter this code in the app to activate your account.',verifyMailHtml((u.profile||{}).name,code)).catch(e=>console.log('verify mail failed',e.message));
+  else logActivity('verify',u.email,'Verification code for '+u.email+': '+code+' (SMTP not set - relay this code to the student; expires in 10 minutes)');
+  notify('Schooling: verification code', u.email+' verification code: '+code+(smtp?' (sent by email)':' (SMTP not set, relay to student)'));
+  return code;
+}
+const pubProfile = u => { const p=u.profile||{};
+  return {name:p.name||'', boardRoll:p.boardRoll||'', phone:p.phone||'', institute:p.institute||'',
+    semester:p.semester||'', parentsName:p.parentsName||'', parentsNumber:p.parentsNumber||'', hasPhoto:!!p.photo}; };
+function defaultCover(c){const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='960' height='540'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#12284b'/><stop offset='1' stop-color='#0b6e4f'/></linearGradient></defs><rect width='960' height='540' fill='url(#g)'/><rect x='330' y='70' width='300' height='400' rx='18' fill='#fff'/><rect x='330' y='70' width='34' height='400' fill='#c99700'/><text x='495' y='200' font-size='84' text-anchor='middle'>🎓</text><text x='495' y='295' font-family='Georgia' font-size='46' font-weight='bold' fill='#12284b' text-anchor='middle'>${c.id==='rac'?'RAC':'Schooling'}</text><text x='495' y='350' font-family='sans-serif' font-size='24' fill='#333' text-anchor='middle'>${String(c.name||'Course').replace(/[<>&]/g,'').slice(0,42)}</text><text x='480' y='515' font-family='Georgia' font-size='30' fill='#ffc857' text-anchor='middle'>Schooling</text></svg>`;
+  return 'data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64');}
+const DEVICE_MSG='This account is already active on another device. Please contact admin.';
+const cleanDeviceId = v => { const x=String(v||'').trim();
+  return /^[A-Za-z0-9-]{8,80}$/.test(x)?x:null; };
+const pubEnrollments = u => { const out={};
+  db.courses.forEach(c=>{ const e=enrollment(u,c.id);
+    out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,activationCode:e.activationCode||null}; });
+  return out; };
+const pubCourse = (c,u) => ({id:c.id,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
+  bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,
+  enrollment:u?pubEnrollments(u)[c.id]:undefined,
+  buyers:Object.values(db.users).filter(x=>enrollment(x,c.id).status==='approved').length,
+  proofPending:Object.values(db.users).filter(x=>['proof_pending','code_pending'].includes(enrollment(x,c.id).status)).length});
+const pubProduct = pr => ({id:pr.id,name:(pr.id==='schooling-genji'?'Schooling Logo Jersey':pr.name),description:(pr.id==='schooling-genji'?'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.':(pr.description||'')),price:pr.price,oldPrice:pr.oldPrice||null,
+  bkash:pr.bkash||'',nagad:pr.nagad||'',photo:pr.photo||((pr.id==='schooling-jersey'||pr.id==='schooling-genji')?'img/product-jersey.jpg':'img/product-book.jpg'),createdAt:pr.createdAt,
+  orders:db.productOrders.filter(o=>o.productId===pr.id).length});
+const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
+  blocked:!!u.blocked, verified:u.verified!==false, hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
+  enrollments:pubEnrollments(u),
+  deviceId:u.deviceId||null, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null,
+  profile:pubProfile(u)}; };
+
+const pubMsg = m => ({id:m.id,from:m.from,type:m.type||'text',text:m.text||'',
+  image:m.image||null,voiceId:m.voiceFile?m.id:null,at:m.at});
+const server = http.createServer(async (req,res)=>{
+  const url = new URL(req.url, 'http://x'); const p = url.pathname;
+  if (req.method==='OPTIONS'){ send(res,204,{}); return; }
+  try{
+    if (p==='/api/health') return send(res,200,{ok:true,users:Object.keys(db.users).length,videos:db.videos.length});
+    if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html'}); return res.end('<h2>Schooling server is running.</h2><p>Admin: <a href="/admin">/admin</a></p>'); }
+    if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+      return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
+
+    if (p==='/api/signup' && req.method==='POST'){
+      const {name,boardRoll,email,phone,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId}=await body(req);
+      const em=String(email||'').trim().toLowerCase();
+      const nm=String(name||'').trim().slice(0,80);
+      const roll=String(boardRoll||'').trim().slice(0,40);
+      if(!nm) return send(res,400,{error:'Enter your name.'});
+      if(!roll) return send(res,400,{error:'Enter your Board Roll.'});
+      const ph=normalizePhone(phone);
+      if(!ph) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
+      const confirm=confirmPassword!=null?confirmPassword:rePassword;
+      if(confirm!=null && confirm!==password)
+        return send(res,400,{error:'Password and Re-Password do not match, please check again.'});
+      const gp=gmailProblem(em); if(gp) return send(res,400,{error:gp});
+      if(!password||password.length<6) return send(res,400,{error:'Password must be at least 6 characters.'});
+      // One Gmail = one account, even with a different password.
+      if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
+      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
+      db.users[em]={email:em,passHash:hashPw(password),createdAt:new Date().toISOString(),
+        status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,lastDeviceId:dev,
+        lastLoginAt:new Date().toISOString(),
+        profile:{name:nm,boardRoll:roll,phone:ph,institute:'',semester:'',parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
+      logActivity('signup',em,nm+' created an account (unverified). Phone: '+ph); issueVerifyCode(db.users[em]); save(); notify('Schooling: new sign up', nm+' ('+em+', '+ph+') created an account, waiting email verification.');
+      return send(res,200,{needVerification:true,email:em,message:'A 6-digit verification code was sent to your Gmail. Enter it to activate your account.'});
+    }
+    if (p==='/api/verify-email' && req.method==='POST'){
+      const {email,code,deviceId}=await body(req);
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      if(!u) return send(res,404,{error:'Account not found. Please create an account first.'});
+      if(u.blocked) return send(res,401,{error:'Wrong password'});
+      if(u.verified!==false) return send(res,200,{verified:true,message:'Already verified. Please login.'});
+      if(!u.verifyExpires||Date.now()>u.verifyExpires) return send(res,400,{error:'Code expired. Tap Resend Code to get a new code.'});
+      u.verifyAttempts=(u.verifyAttempts||0)+1;
+      if(u.verifyAttempts>5){u.verifyExpires=0;save();return send(res,429,{error:'Too many wrong codes. Tap Resend Code.'});}
+      const h=crypto.createHash('sha256').update(em+':'+String(code||'').trim()).digest('hex');
+      if(h!==u.verifyCodeHash){save();return send(res,400,{error:'Wrong verification code, please check again.'});}
+      u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
+      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
+      if(!u.deviceId&&dev)u.deviceId=dev;
+      u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;
+      logActivity('verify',em,em+' verified Gmail and activated the account.');save();
+      if(process.env.SMTP_HOST)sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
+      return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
+        message:'Gmail verified. Welcome to Schooling!'});
+    }
+    if (p==='/api/resend-code' && req.method==='POST'){
+      const {email}=await body(req);
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      if(!u) return send(res,404,{error:'Account not found. Please create an account first.'});
+      if(u.verified!==false) return send(res,200,{message:'Already verified. Please login.'});
+      if(u.verifySentAt&&Date.now()-u.verifySentAt<60000)
+        return send(res,429,{error:'Please wait 1 minute before resending the code.'});
+      if((u.verifyResends||0)>=3&&u.verifySentAt&&Date.now()-u.verifySentAt<3600000)
+        return send(res,429,{error:'Resend limit reached. Please try again after 1 hour.'});
+      u.verifyResends=(u.verifyResends||0)+1; issueVerifyCode(u); save();
+      return send(res,200,{message:'A new 6-digit code was sent to your Gmail.'});
+    }
+    if (p==='/api/login' && req.method==='POST'){
+      const {email,password,deviceId}=await body(req);
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      // Blocked users also see "Wrong password"; the block is never revealed.
+      if(!u || u.blocked || !checkPw(password||'', u.passHash))
+        return send(res,401,{error:'Wrong password'});
+      // One account = one device. Bound at signup/first login; admin can reset.
+      if(u.verified===false) return send(res,403,{error:'Please verify your Gmail first. Enter the 6-digit code sent to your Gmail.',needVerification:true,email:em});
+      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
+      if(u.deviceId && dev!==u.deviceId){
+        notify('Schooling: account sharing blocked', em+' tried to login from another device.');
+        return send(res,403,{error:DEVICE_MSG});
+      }
+      if(!u.deviceId && dev) u.deviceId=dev;
+      u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=dev||u.deviceId||null; save();
+      return send(res,200,{token:sign({email:em,deviceId:u.deviceId}), user:pubUser(u)});
+    }
+    const auth = verify((req.headers.authorization||'').replace('Bearer ','') || url.searchParams.get('tok'));
+    let me = auth && auth.email ? db.users[auth.email] : null;
+    // Token from a device that is no longer the bound device is dead.
+    let deviceMismatch=false;
+    if(me && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){ deviceMismatch=true; me=null; }
+    if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
+      return send(res,403,{error:DEVICE_MSG});
+    if (p==='/api/me'){ if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))}); }
+    if (p==='/api/courses' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{courses:db.courses.map(c=>pubCourse(c,me)),user:pubUser(me)}); }
+    if (p==='/api/profile' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const pr=me.profile||{};
+      return send(res,200,{profile:{...pubProfile(me), photo:pr.photo||''}, user:pubUser(me)});
+    }
+    if (p==='/api/profile' && (req.method==='PUT'||req.method==='POST')){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req, 2*1024*1024);
+      const clean=(v,n)=>String(v==null?'':v).trim().slice(0,n);
+      const photo=typeof b.photo==='string'?b.photo:'';
+      if(photo && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo))
+        return send(res,400,{error:'Please upload a valid image.'});
+      if(photo.length>700000) return send(res,400,{error:'Image is too large, please upload a smaller image.'});
+      const phRaw=clean(b.phone,30); const ph=phRaw?normalizePhone(phRaw):'';
+      if(phRaw&&!ph) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
+      const oldP={...(me.profile||{})};
+      me.profile={name:clean(b.name,80), boardRoll:clean(b.boardRoll,40), phone:ph||'',
+        institute:clean(b.institute,120), semester:clean(b.semester,40),
+        parentsName:clean(b.parentsName,80), parentsNumber:normalizePhone(b.parentsNumber)||'',
+        photo:photo||((me.profile||{}).photo||'')};
+      const labels={name:'Name',boardRoll:'Board Roll',phone:'Phone',institute:'Institute',semester:'Semester',parentsName:'Parents Name',parentsNumber:'Parents Number'};
+      const changes=Object.keys(labels).filter(k=>(oldP[k]||'')!==(me.profile[k]||''))
+        .map(k=>labels[k]+': '+(oldP[k]||'(empty)')+' -> '+(me.profile[k]||'(empty)'));
+      if(photo&&photo!==oldP.photo)changes.push('Profile photo changed');
+      if(changes.length)logActivity('profile',me.email,((me.profile.name||me.email))+' updated profile - '+changes.join('; '));
+      save();
+      return send(res,200,{ok:true,profile:{...pubProfile(me),photo:me.profile.photo},user:pubUser(me)});
+    }
+    if (p==='/api/proof' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const {image,courseId}=await body(req, 12*1024*1024);
+      const course=db.courses.find(c=>c.id===(courseId||'rac'));
+      if(!course) return send(res,404,{error:'Course not found.'});
+      const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
+      if(!m) return send(res,400,{error:'Please upload an image.'});
+      const file=Buffer.from(me.email).toString('base64url')+'-'+course.id+'.'+(m[1]==='jpeg'?'jpg':m[1]);
+      fs.writeFileSync(path.join(DATA_DIR,'proofs',file), Buffer.from(m[2],'base64'));
+      const e=enrollment(me,course.id);
+      e.proofFile=file; e.proofAt=new Date().toISOString();
+      if(e.status!=='approved') e.status='proof_pending';
+      syncLegacy(me);
+      logActivity('proof',me.email,me.email+' sent payment proof for '+course.name+'.'); save(); notify('Schooling: payment proof received', me.email+' sent payment proof for '+course.name+'. Please approve from the admin panel.');
+      return send(res,200,{ok:true,user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
+    }
+    if (p==='/api/product-proof' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const {image,productId}=await body(req, 12*1024*1024);
+      const product=db.products.find(x=>x.id===productId);
+      if(!product) return send(res,404,{error:'Product not found.'});
+      const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
+      if(!m) return send(res,400,{error:'Please upload an image.'});
+      const oid=crypto.randomBytes(6).toString('hex');
+      const file='product-'+oid+'.'+(m[1]==='jpeg'?'jpg':m[1]);
+      fs.writeFileSync(path.join(DATA_DIR,'proofs',file), Buffer.from(m[2],'base64'));
+      const order={id:oid,productId:product.id,productName:product.name,price:product.price,email:me.email,
+        name:(me.profile||{}).name||'',phone:(me.profile||{}).phone||'',proofFile:file,at:new Date().toISOString(),status:'proof_pending'};
+      db.productOrders.unshift(order);
+      logActivity('product',me.email,me.email+' sent payment proof for product '+product.name+'.'); save();
+      notify('Schooling: product order proof', me.email+' sent payment proof for '+product.name+'. Please check the admin panel.');
+      return send(res,200,{ok:true,order:{id:oid,productId:product.id,status:order.status}});
+    }
+    if (p==='/api/activate' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req);
+      const code=String(b.code||'').trim().toUpperCase();
+      if(!code) return send(res,400,{error:'Please enter your activation code'});
+      const rec=db.activationCodes.find(c=>c.code===code);
+      if(!rec) return send(res,404,{error:'Invalid activation code, please check again.'});
+      // One code = one account only.
+      if(rec.usedBy && rec.usedBy!==me.email)
+        return send(res,409,{error:'This activation code has already been used by another account.'});
+      const course=db.courses.find(c=>c.id===rec.courseId);
+      if(!course) return send(res,404,{error:'Course not found.'});
+      const e=enrollment(me,rec.courseId);
+      if(!rec.usedBy){ rec.usedBy=me.email; rec.usedAt=new Date().toISOString(); logActivity('code',me.email,me.email+' redeemed activation code '+code+' for '+(db.courses.find(c=>c.id===rec.courseId)||{}).name+'.'); }
+      e.activationCode=code;
+      if(e.status==='approved'){ rec.status='approved'; rec.approvedAt=rec.approvedAt||new Date().toISOString(); }
+      else { rec.status='used'; e.status='code_pending'; }
+      syncLegacy(me); save();
+      notify('Schooling: activation code used', me.email+' used code '+code+' for '+course.name+'. Pending your approval in the admin panel.');
+      return send(res,200,{ok:true,pending:e.status!=='approved',
+        message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Waliur approves.',
+        user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
+    }
+    // ---- Help chat: one thread per student account ----
+    if (p==='/api/help/unread' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{unread:db.messages.filter(m=>m.email===me.email&&m.from==='admin'&&!m.readByStudent).length});
+    }
+    if (p==='/api/help' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const msgs=db.messages.filter(m=>m.email===me.email);
+      msgs.forEach(m=>{ if(m.from==='admin') m.readByStudent=true; }); save();
+      return send(res,200,{messages:msgs.map(pubMsg),unread:0});
+    }
+    if (p==='/api/help' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req, 4*1024*1024);
+      const text=String(b.text||'').trim().slice(0,2000);
+      const image=typeof b.image==='string'?b.image:'';
+      if(image && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image))
+        return send(res,400,{error:'Please upload a valid image.'});
+      if(image.length>900000) return send(res,400,{error:'Image is too large, please upload a smaller image.'});
+      if(!text && !image) return send(res,400,{error:'Please write a message.'});
+      // Students: text + photo only. Voice is admin-only.
+      const m={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'student',
+        type:image?'image':'text',text,image:image||null,
+        at:new Date().toISOString(),readByAdmin:false,readByStudent:true};
+      db.messages.push(m); logActivity('help',me.email,((me.profile||{}).name||me.email)+(image?' sent a Help photo.':' sent a Help message: '+text.slice(0,200))); save();
+      const nm=(me.profile||{}).name||me.email;
+      notify('Schooling: new Help message', nm+' ('+me.email+', '+((me.profile||{}).phone||'')+') '+(image?'sent a photo.':'wrote: '+text.slice(0,300)));
+      return send(res,200,{ok:true,message:pubMsg(m)});
+    }
+    if (p.startsWith('/api/help/voice/') && req.method==='GET'){
+      const id=p.split('/').pop();
+      const m=db.messages.find(x=>x.id===id&&x.voiceFile);
+      const isAdminTok=auth&&auth.admin;
+      if(!m||(!isAdminTok&&(!me||me.blocked||m.email!==me.email)))
+        return send(res,403,{error:'locked'});
+      const fp=path.join(DATA_DIR,'voice',m.voiceFile);
+      if(!fs.existsSync(fp)) return send(res,404,{error:'Voice message not found.'});
+      const st=fs.statSync(fp);
+      const type=m.voiceFile.endsWith('.mp3')?'audio/mpeg':m.voiceFile.endsWith('.ogg')?'audio/ogg':
+        m.voiceFile.endsWith('.m4a')?'audio/mp4':'audio/webm';
+      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes',
+        'Access-Control-Allow-Origin':'*'});
+      return fs.createReadStream(fp).pipe(res);
+    }
+    if (p==='/api/home' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const hv=k=>db.home[k+'VideoFile']?('/api/promo-file/'+k):(db.home[k+'VideoUrl']||'');
+      return send(res,200,{teachers:db.teachers,
+        home:{servicesVideo:hv('services'),buyVideo:hv('buy'),liveClass:db.home.liveClass},
+        courses:db.courses.map(c=>pubCourse(c,me)),products:db.products.map(pubProduct),user:pubUser(me),
+        settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}}); }
+    if (p.startsWith('/api/promo-file/')){
+      if(!me||me.blocked) return send(res,403,{error:'locked'});
+      const key=p.split('/').pop(); const file=db.home[key+'VideoFile'];
+      if(!file) return send(res,404,{error:'not found'});
+      const fp=path.join(DATA_DIR,'promo',file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const st=fs.statSync(fp); const range=req.headers.range;
+      const type=file.endsWith('.webm')?'video/webm':'video/mp4';
+      if(range){const [a,b]=range.replace('bytes=','').split('-');const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
+        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
+        return fs.createReadStream(fp,{start,end}).pipe(res);}
+      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
+      return fs.createReadStream(fp).pipe(res); }
+    if (p==='/api/settings' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}});
+    }
+    if (p==='/api/videos' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const cid=url.searchParams.get('courseId')||'rac';
+      if(enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      return send(res,200,{videos:db.videos.filter(v=>(v.courseId||'rac')===cid)
+        .map(v=>({id:v.id,title:v.title,courseId:v.courseId||'rac',url:v.url||('/api/video-file/'+v.id),createdAt:v.createdAt}))});
+    }
+    if (p.startsWith('/api/video-file/')){
+      const v=db.videos.find(x=>x.id===p.split('/').pop());
+      if(!me||me.blocked||!v||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      if(!v||!v.file) return send(res,404,{error:'not found'});
+      const fp=path.join(DATA_DIR,'videos',v.file); const st=fs.statSync(fp);
+      const range=req.headers.range; const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
+      if(range){ const [a,b]=range.replace('bytes=','').split('-');
+        const start=parseInt(a)||0, end=b?parseInt(b):st.size-1;
+        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,
+          'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
+        return fs.createReadStream(fp,{start,end}).pipe(res); }
+      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
+      return fs.createReadStream(fp).pipe(res);
+    }
+    // ---- admin ----
+    if (p==='/api/admin/login' && req.method==='POST'){
+      const {password}=await body(req);
+      if(password!==ADMIN_PASSWORD) return send(res,401,{error:'Wrong password'});
+      return send(res,200,{token:sign({admin:true})});
+    }
+    const isAdmin = auth && auth.admin;
+    if (p.startsWith('/api/admin/')){
+      if(!isAdmin) return send(res,401,{error:'Admin login required'});
+      if (p==='/api/admin/activity' && req.method==='GET')
+        return send(res,200,{activity:(db.activity||[]).slice(0,200)});
+      if (p==='/api/admin/settings' && req.method==='GET')
+        return send(res,200,{settings:db.settings});
+      if (p==='/api/admin/settings' && req.method==='POST'){
+        const b=await body(req);
+        let num=String(b.whatsappNumber||'').replace(/[^0-9]/g,'');
+        if(num.startsWith('880')) num='0'+num.slice(3);
+        if(num && !/^01[3-9]\d{8}$/.test(num)) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
+        const email=String(b.contactEmail==null?(db.settings.contactEmail||'') : b.contactEmail).trim().toLowerCase();
+        if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res,400,{error:'Enter a valid email address.'});
+        db.settings.whatsappNumber=num; db.settings.contactEmail=email; save();
+        return send(res,200,{settings:db.settings});
+      }
+      if (p==='/api/admin/users'){
+        const users=Object.values(db.users).map(u=>{
+            const x=pubUser(u); x.profile.photo=(u.profile||{}).photo||''; return x; })
+          .sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+        const counts={all:users.length,
+          notBought:users.filter(u=>!u.blocked&&u.status==='pending'&&!u.hasProof).length,
+          proofPending:users.filter(u=>!u.blocked&&['proof_pending','code_pending'].includes(u.status)).length,
+          approved:users.filter(u=>!u.blocked&&u.status==='approved').length,
+          blocked:users.filter(u=>u.blocked).length};
+        return send(res,200,{users,counts,courses:db.courses.map(c=>pubCourse(c))}); }
+      if (p==='/api/admin/courses' && req.method==='GET')
+        return send(res,200,{courses:db.courses.map(c=>pubCourse(c))});
+      if (p==='/api/admin/courses' && req.method==='POST'){
+        const b=await body(req,4*1024*1024);
+        const name=String(b.name||'').trim().slice(0,160);
+        const cover=typeof b.cover==='string'?b.cover:'';
+        if(cover&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cover)) return send(res,400,{error:'Please upload a valid cover image.'});
+        if(cover.length>2500000) return send(res,400,{error:'Cover image is too large.'});
+        const price=Math.max(0,parseInt(b.price)||0);
+        const oldPrice=b.oldPrice?Math.max(0,parseInt(b.oldPrice)||0):null;
+        if(!name) return send(res,400,{error:'Enter the course name.'});
+        if(b.id){ const c=db.courses.find(x=>x.id===b.id);
+          if(!c) return send(res,404,{error:'Course not found.'});
+          Object.assign(c,{name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
+          save(); return send(res,200,{course:pubCourse(c)}); }
+        const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),price,oldPrice,
+          bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
+          createdAt:new Date().toISOString()};
+        db.courses.push(c); save();
+        return send(res,200,{course:pubCourse(c)});
+      }
+      if (p==='/api/admin/courses/delete' && req.method==='POST'){
+        const {id}=await body(req);
+        if(id==='rac') return send(res,400,{error:'The RAC course cannot be deleted.'});
+        const i=db.courses.findIndex(c=>c.id===id);
+        if(i<0) return send(res,404,{error:'Course not found.'});
+        db.courses.splice(i,1); save(); return send(res,200,{ok:true});
+      }
+      if (p==='/api/admin/proof'){
+        const u=db.users[url.searchParams.get('email')||''];
+        const cid=url.searchParams.get('courseId')||'rac';
+        const e=u?enrollment(u,cid):null;
+        if(!u||!e.proofFile) return send(res,404,{error:'No proof found'});
+        const fp=path.join(DATA_DIR,'proofs',e.proofFile);
+        res.writeHead(200,{'Content-Type':e.proofFile.endsWith('.png')?'image/png':'image/jpeg',
+          'Access-Control-Allow-Origin':'*'});
+        return fs.createReadStream(fp).pipe(res);
+      }
+      if (p==='/api/admin/action' && req.method==='POST'){
+        const {email,action,courseId}=await body(req); const u=db.users[email];
+        if(!u) return send(res,404,{error:'User not found'});
+        const cid=courseId||'rac';
+        if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
+        const e=enrollment(u,cid);
+        if(action==='approve'){e.status='approved';e.approvedAt=new Date().toISOString();u.blocked=false;
+          db.activationCodes.forEach(c=>{if(c.usedBy===email&&c.courseId===cid){c.status='approved';c.approvedAt=e.approvedAt;}});}
+        else if(action==='reject'){e.status='rejected';}
+        else if(action==='block'){u.blocked=true;}
+        else if(action==='unblock'){u.blocked=false;}
+        else if(action==='resetDevice'){u.deviceId=null;}
+        else return send(res,400,{error:'unknown action'});
+        syncLegacy(u);
+        save(); return send(res,200,{user:pubUser(u)});
+      }
+      if (p==='/api/admin/codes' && req.method==='GET')
+        return send(res,200,{codes:db.activationCodes.slice().reverse(),settings:db.codeSettings});
+      if (p==='/api/admin/codes' && req.method==='POST'){
+        const b=await body(req);
+        const studentName=String(b.studentName||'').trim().slice(0,80);
+        if(!studentName) return send(res,400,{error:'Enter the student name.'});
+        const cid=b.courseId||'rac';
+        if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
+        const cleanPart=(v,d)=>{const x=String(v==null?d:v).trim().toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,16);return x||d;};
+        const prefix=cleanPart(b.prefix,db.codeSettings.prefix||'RAC');
+        const suffix=cleanPart(b.suffix,db.codeSettings.suffix||'WALIUR');
+        db.codeSettings={prefix,suffix};
+        const CH='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+        let code='';
+        do{ let core=''; const rb=crypto.randomBytes(6);
+          for(let i=0;i<6;i++) core+=CH[rb[i]%CH.length];
+          code=prefix+'-'+core+'-'+suffix;
+        }while(db.activationCodes.some(c=>c.code===code)); // a code never repeats
+        const rec={code,studentName,courseId:cid,prefix,suffix,createdAt:new Date().toISOString(),
+          status:'unused',usedBy:null,usedAt:null,approvedAt:null};
+        db.activationCodes.push(rec); save();
+        return send(res,200,{code:rec,settings:db.codeSettings});
+      }
+      if (p==='/api/admin/codes/delete' && req.method==='POST'){
+        const {code}=await body(req);
+        const i=db.activationCodes.findIndex(c=>c.code===String(code||'').trim().toUpperCase());
+        if(i<0) return send(res,404,{error:'Code not found.'});
+        if(db.activationCodes[i].status!=='unused')
+          return send(res,400,{error:'Only an unused code can be deleted.'});
+        db.activationCodes.splice(i,1); save(); return send(res,200,{ok:true});
+      }
+      if (p==='/api/admin/help' && req.method==='GET'){
+        const byEmail={};
+        db.messages.forEach(m=>{ if(!byEmail[m.email])byEmail[m.email]=[];
+          byEmail[m.email].push(m); });
+        const threads=Object.keys(byEmail).map(email=>{
+          const msgs=byEmail[email], last=msgs[msgs.length-1], u=db.users[email]||{};
+          const pr=u.profile||{};
+          return {email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||'',
+            lastMessage:last.type==='image'?'[Photo] '+(last.text||''):last.type==='voice'?'[Voice message]':last.text,lastAt:last.at,lastFrom:last.from,
+            unread:msgs.filter(m=>m.from==='student'&&!m.readByAdmin).length,
+            studentMessages:msgs.filter(m=>m.from==='student').length,
+            adminMessages:msgs.filter(m=>m.from==='admin').length,
+            total:msgs.length};
+        }).sort((a,b)=>b.lastAt.localeCompare(a.lastAt));
+        return send(res,200,{threads,unread:threads.reduce((n,t)=>n+t.unread,0),
+          totalStudents:threads.length,
+          totalMessages:threads.reduce((n,t)=>n+t.total,0),
+          totalStudentMessages:threads.reduce((n,t)=>n+t.studentMessages,0)});
+      }
+      if (p==='/api/admin/help/thread' && req.method==='GET'){
+        const email=String(url.searchParams.get('email')||'').trim().toLowerCase();
+        const u=db.users[email];
+        if(!u) return send(res,404,{error:'Student not found.'});
+        const msgs=db.messages.filter(m=>m.email===email);
+        msgs.forEach(m=>{ if(m.from==='student') m.readByAdmin=true; }); save();
+        const pr=u.profile||{};
+        return send(res,200,{student:{email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||''},
+          messages:msgs.map(pubMsg)});
+      }
+      if (p==='/api/admin/help/reply' && req.method==='POST'){
+        const b=await body(req, 16*1024*1024);
+        const email=String(b.email||'').trim().toLowerCase();
+        const text=String(b.text||'').trim().slice(0,2000);
+        if(!db.users[email]) return send(res,404,{error:'Student not found.'});
+        // Admin-only voice message: recorded (webm/ogg) or uploaded audio file.
+        let voiceFile=null;
+        if(b.voiceData){
+          const vm=/^data:audio\/(webm|ogg|mpeg|mp4|x-m4a|wav)(;codecs=[^;,]+)?;base64,(.+)$/.exec(b.voiceData);
+          if(!vm) return send(res,400,{error:'Please record or upload a valid audio file.'});
+          const ext={'mpeg':'mp3','mp4':'m4a','x-m4a':'m4a'}[vm[1]]||vm[1];
+          voiceFile=crypto.randomBytes(6).toString('hex')+'.'+ext;
+          const buf=Buffer.from(vm[3],'base64');
+          if(buf.length>10*1024*1024) return send(res,400,{error:'Voice message is too large (max 10MB).'});
+          fs.writeFileSync(path.join(DATA_DIR,'voice',voiceFile),buf);
+        }
+        const image=typeof b.image==='string'?b.image:'';
+        if(image && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image))
+          return send(res,400,{error:'Please upload a valid image.'});
+        if(image.length>900000) return send(res,400,{error:'Image is too large, please upload a smaller image.'});
+        if(!text && !voiceFile && !image) return send(res,400,{error:'Please write a reply.'});
+        const m={id:crypto.randomBytes(6).toString('hex'),email,from:'admin',
+          type:voiceFile?'voice':image?'image':'text',text,image:image||null,voiceFile,
+          at:new Date().toISOString(),readByAdmin:true,readByStudent:false};
+        db.messages.push(m); save();
+        return send(res,200,{ok:true,message:pubMsg(m)});
+      }
+      if (p==='/api/admin/products' && req.method==='GET')
+        return send(res,200,{products:db.products.map(pubProduct),orders:db.productOrders});
+      if (p==='/api/admin/products' && req.method==='POST'){
+        const b=await body(req,4*1024*1024);
+        const name=String(b.name||'').trim().slice(0,160);
+        if(!name) return send(res,400,{error:'Enter the product name.'});
+        const photo=typeof b.photo==='string'?b.photo:'';
+        if(photo&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return send(res,400,{error:'Please upload a valid product photo.'});
+        if(photo.length>2500000) return send(res,400,{error:'Product photo is too large.'});
+        const data={name,description:String(b.description||'').slice(0,2000),
+          price:Math.max(0,parseInt(b.price)||0),oldPrice:b.oldPrice?Math.max(0,parseInt(b.oldPrice)||0):null,
+          bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60)};
+        if(b.id){const pr=db.products.find(x=>x.id===b.id); if(!pr) return send(res,404,{error:'Product not found.'});
+          Object.assign(pr,data); if(photo)pr.photo=photo;}
+        else db.products.push({id:'p'+crypto.randomBytes(5).toString('hex'),...data,photo:photo||'',createdAt:new Date().toISOString()});
+        save(); return send(res,200,{products:db.products.map(pubProduct)}); }
+      if (p==='/api/admin/products/delete' && req.method==='POST'){
+        const {id}=await body(req); const i=db.products.findIndex(x=>x.id===id);
+        if(i<0) return send(res,404,{error:'Product not found.'});
+        db.products.splice(i,1); save(); return send(res,200,{ok:true}); }
+      if (p==='/api/admin/product-proof'){
+        const o=db.productOrders.find(x=>x.id===url.searchParams.get('id'));
+        if(!o||!o.proofFile) return send(res,404,{error:'No proof found'});
+        const fp=path.join(DATA_DIR,'proofs',o.proofFile);
+        res.writeHead(200,{'Content-Type':o.proofFile.endsWith('.png')?'image/png':'image/jpeg','Access-Control-Allow-Origin':'*'});
+        return fs.createReadStream(fp).pipe(res); }
+      if (p==='/api/admin/teachers' && req.method==='GET')
+        return send(res,200,{teachers:db.teachers});
+      if (p==='/api/admin/teachers' && req.method==='POST'){
+        const b=await body(req,4*1024*1024);
+        const name=String(b.name||'').trim().slice(0,100);
+        if(!name) return send(res,400,{error:'Enter the teacher name.'});
+        const photo=typeof b.photo==='string'?b.photo:'';
+        if(photo&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return send(res,400,{error:'Please upload a valid teacher photo.'});
+        if(photo.length>1500000) return send(res,400,{error:'Teacher photo is too large.'});
+        const data={name,intro:String(b.intro||'').slice(0,600),studiedAt:String(b.studiedAt||'').slice(0,200)};
+        if(b.id){const t=db.teachers.find(x=>x.id===b.id); if(!t) return send(res,404,{error:'Teacher not found.'});
+          Object.assign(t,data); if(photo)t.photo=photo;}
+        else db.teachers.push({id:'t'+crypto.randomBytes(5).toString('hex'),...data,photo:photo||''});
+        save(); return send(res,200,{teachers:db.teachers}); }
+      if (p==='/api/admin/teachers/delete' && req.method==='POST'){
+        const {id}=await body(req); const i=db.teachers.findIndex(t=>t.id===id);
+        if(i<0) return send(res,404,{error:'Teacher not found.'});
+        db.teachers.splice(i,1); save(); return send(res,200,{teachers:db.teachers}); }
+      if (p==='/api/admin/home' && req.method==='GET')
+        return send(res,200,{home:db.home,teachers:db.teachers});
+      if (p==='/api/admin/home' && req.method==='POST'){
+        const b=await body(req,80*1024*1024);
+        for(const k of ['services','account','buy']){
+          const urlv=String(b[k+'VideoUrl']||'').trim();
+          if(urlv&&!/^https:\/\//.test(urlv)) return send(res,400,{error:'Video URL must start with https://'});
+          if(b[k+'VideoUrl']!==undefined) db.home[k+'VideoUrl']=urlv.slice(0,500);
+          const fd=b[k+'VideoData'];
+          if(fd){const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(fd);
+            if(!m) return send(res,400,{error:'Please upload an MP4/WebM promo video.'});
+            const buf=Buffer.from(m[2],'base64');
+            if(buf.length>60*1024*1024) return send(res,400,{error:'Promo video is too large (max 60MB).'});
+            const file=k+'.'+m[1]; fs.writeFileSync(path.join(DATA_DIR,'promo',file),buf);
+            db.home[k+'VideoFile']=file; db.home[k+'VideoUrl']='';}
+          if(b[k+'ClearVideo']){db.home[k+'VideoFile']='';db.home[k+'VideoUrl']='';}
+        }
+        if(b.liveClass) db.home.liveClass={title:String(b.liveClass.title||'Live Class').slice(0,160),
+          time:String(b.liveClass.time||'').slice(0,160),link:String(b.liveClass.link||'').slice(0,500),
+          note:String(b.liveClass.note||'').slice(0,1000)};
+        save(); return send(res,200,{home:db.home}); }
+      if (p==='/api/admin/videos' && req.method==='GET')
+        return send(res,200,{videos:db.videos});
+      if (p==='/api/admin/videos' && req.method==='POST'){
+        const {title,url:vurl,fileData,fileName,courseId}=await body(req, 80*1024*1024);
+        if(!title) return send(res,400,{error:'Enter a title.'});
+        const cid=courseId||'rac';
+        if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
+        const v={id:crypto.randomBytes(6).toString('hex'),title:String(title).slice(0,200),courseId:cid,
+          createdAt:new Date().toISOString()};
+        if(fileData){ const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(fileData);
+          if(!m) return send(res,400,{error:'Please upload an MP4/WebM video.'});
+          v.file=v.id+'.'+m[1];
+          fs.writeFileSync(path.join(DATA_DIR,'videos',v.file), Buffer.from(m[2],'base64')); }
+        else if(vurl && /^https:\/\//.test(vurl)) v.url=vurl;
+        else return send(res,400,{error:'Please provide a video file or https URL.'});
+        db.videos.unshift(v); save();
+        return send(res,200,{video:v});
+      }
+      if (p==='/api/admin/videos/delete' && req.method==='POST'){
+        const {id}=await body(req); const i=db.videos.findIndex(v=>v.id===id);
+        if(i<0) return send(res,404,{error:'Not found'});
+        const [v]=db.videos.splice(i,1);
+        if(v.file) try{fs.unlinkSync(path.join(DATA_DIR,'videos',v.file));}catch(e){}
+        save(); return send(res,200,{ok:true});
+      }
+    }
+    return send(res,404,{error:'not found'});
+  }catch(e){ console.log('ERR',p,e.message); return send(res,500,{error:e.message}); }
+});
+server.listen(PORT, ()=>console.log('Schooling server on port', PORT));
