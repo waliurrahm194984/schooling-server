@@ -77,15 +77,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
-<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a></div></div>
+<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#helpCard" onclick="loadHelp();">Help Messages <span id="helpNavCount"></span></a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a><a href="#codeGenCard" onclick="loadCodes();">Code Generator</a></div></div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
 <div id="segmentView"><p class="hint">Showing all courses, content and students.</p></div></div>
-<div class="card" id="pendingCard"><h2>Pending List</h2>
-<p class="hint">Code diye Unlock chap dile, ba Documents-e payment proof dile, student ekhane Pending hobe. Document / code jachai kore Approve ba Reject koro.</p>
-<button class="ghost" onclick="loadUsers();loadCodes();">Refresh Pending Approval</button>
-<div id="pendingApprovals">Loading...</div></div>
 <div class="card" id="updatesCard"><h2>Updates</h2>
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
@@ -156,38 +152,6 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="ghost" id="prCancelBtn" style="display:none" onclick="cancelEditProduct()">Cancel Edit</button>
 <div class="err" id="prErr"></div></div><div id="prList"></div>
 <h3>Product Orders (payment proof)</h3><div id="prOrders"></div></div>
-<div class="card"><h2>Activation Code Generator</h2>
-<p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats and works for one account only. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
-<input id="gName" placeholder="Student name">
-<select id="gCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
-<input id="gPrefix" placeholder="Prefix, e.g. RAC">
-<input id="gSuffix" placeholder="Suffix, e.g. TEACHER">
-<button class="big" onclick="genCode()">Generate Code</button>
-<div class="err" id="gErr"></div><div id="gResult"></div><div id="gList"></div></div>
-<div class="card"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
-<p class="hint">Students tap <b>Help</b> in the app and write here. Each student has a separate thread - tap a thread to read and reply.</p>
-<p class="hint" id="helpSummary"></p>
-<button class="ghost" onclick="loadHelp()">Refresh Messages</button>
-<div id="helpList">Loading...</div>
-<div id="helpThread" style="display:none">
-<div class="chathead"><button class="ghost" onclick="closeHelpThread()">← Back</button><h3 id="helpThreadTitle"></h3></div>
-<div class="chatbox" id="helpChat"></div>
-<div id="helpPhotoPreview"><img id="helpPhotoImg" alt="photo preview"> <button class="ghost" onclick="clearHelpPhoto()">Remove Photo</button></div>
-<div id="voicePreview"></div>
-<div class="err" id="helpErr"></div>
-<div class="composer">
-<button class="plusbtn" id="adminPlusBtn" aria-label="Add photo or voice" onclick="togglePlusMenu()">+</button>
-<div class="plusmenu" id="plusMenu">
-<button onclick="pickHelpPhoto()">🖼 Photo</button>
-<button class="rec" id="recBtn" onclick="toggleRecord()">🎙 Record Voice</button>
-<button onclick="document.getElementById('voiceFile').click()">🎵 Upload Audio</button>
-</div>
-<input id="helpPhotoFile" type="file" accept="image/*" style="display:none">
-<input id="voiceFile" type="file" accept="audio/*" style="display:none">
-<textarea id="helpReply" rows="1" placeholder="Write your reply..."></textarea>
-<button class="sendbtn" onclick="sendHelpReply()">Send</button>
-</div>
-</div></div>
 <div class="card" id="studentsCard"><h2>Student List</h2>
 <p class="hint">Every student who opened an account is here - course kena lagbe na, account khullei list-e thakbe. Tap a student to see full details, then Call or WhatsApp.</p>
 <input id="studentSearch" placeholder="Search name, phone, Gmail, board roll" oninput="renderUsers()">
@@ -230,6 +194,42 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <option value="3000">3 seconds</option><option value="5000">5 seconds</option></select></label>
 <button class="ghost" id="acSlowBtn" onclick="toggleSlowMode()">Turn Slow Mode ON</button>
 <div id="acMsg" class="hint"></div></div>
+<div class="card" id="helpCard"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
+<p class="hint">Students tap <b>Help</b> in the app and write here. Each student has a separate thread - tap a thread to read and reply.</p>
+<p class="hint" id="helpSummary"></p>
+<button class="ghost" onclick="loadHelp()">Refresh Messages</button>
+<div id="helpList">Loading...</div>
+<div id="helpThread" style="display:none">
+<div class="chathead"><button class="ghost" onclick="closeHelpThread()">← Back</button><h3 id="helpThreadTitle"></h3></div>
+<div class="chatbox" id="helpChat"></div>
+<div id="helpPhotoPreview"><img id="helpPhotoImg" alt="photo preview"> <button class="ghost" onclick="clearHelpPhoto()">Remove Photo</button></div>
+<div id="voicePreview"></div>
+<div class="err" id="helpErr"></div>
+<div class="composer">
+<button class="plusbtn" id="adminPlusBtn" aria-label="Add photo or voice" onclick="togglePlusMenu()">+</button>
+<div class="plusmenu" id="plusMenu">
+<button onclick="pickHelpPhoto()">🖼 Photo</button>
+<button class="rec" id="recBtn" onclick="toggleRecord()">🎙 Record Voice</button>
+<button onclick="document.getElementById('voiceFile').click()">🎵 Upload Audio</button>
+</div>
+<input id="helpPhotoFile" type="file" accept="image/*" style="display:none">
+<input id="voiceFile" type="file" accept="audio/*" style="display:none">
+<textarea id="helpReply" rows="1" placeholder="Write your reply..."></textarea>
+<button class="sendbtn" onclick="sendHelpReply()">Send</button>
+</div>
+</div></div>
+<div class="card" id="pendingCard"><h2>Pending List</h2>
+<p class="hint">Code diye Unlock chap dile, ba Documents-e payment proof dile, student ekhane Pending hobe. Document / code jachai kore Approve ba Reject koro.</p>
+<button class="ghost" onclick="loadUsers();loadCodes();">Refresh Pending Approval</button>
+<div id="pendingApprovals">Loading...</div></div>
+<div class="card" id="codeGenCard"><h2>Activation Code Generator</h2>
+<p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats and works for one account only. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
+<input id="gName" placeholder="Student name">
+<select id="gCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
+<input id="gPrefix" placeholder="Prefix, e.g. RAC">
+<input id="gSuffix" placeholder="Suffix, e.g. TEACHER">
+<button class="big" onclick="genCode()">Generate Code</button>
+<div class="err" id="gErr"></div><div id="gResult"></div><div id="gList"></div></div>
 </div>
 </main>
 <script>
@@ -245,7 +245,7 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-Type':'application/json',
   ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
-  const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok)touch(); return j;}
+  const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok&&!window.__adminAutoRefresh)touch(); return j;}
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
@@ -610,10 +610,10 @@ function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
    <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button>
    </td></tr>`;}).join('')+'</table></div>';}
 function openPendingApprovals(){renderPendingApprovals();$('pendingCard').scrollIntoView({behavior:'smooth',block:'start'});loadUsers();loadCodes();}
-async function loadUsers(){try{const j=await api('/api/admin/users');
+async function loadUsers(silent){try{const j=await api('/api/admin/users');
   allUsers=j.users||[]; if(j.courses)allCourses=j.courses;
   renderTabs();renderUsers();renderPendingApprovals();
- }catch(e){$('users').textContent=e.message;}}
+ }catch(e){if(!silent)$('users').textContent=e.message;}}
 async function viewProof(email,courseId,btn){
   const r=await fetch('/api/admin/proof?email='+encodeURIComponent(email)+'&courseId='+encodeURIComponent(courseId||'rac'),
     {headers:{Authorization:'Bearer '+tok}});
@@ -623,7 +623,7 @@ async function viewProof(email,courseId,btn){
 async function act(email,action,courseId){await api('/api/admin/action',{method:'POST',
   body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();loadSummary();}
 let allCodes=[];
-async function loadCodes(){try{const j=await api('/api/admin/codes');
+async function loadCodes(silent){try{const j=await api('/api/admin/codes');
   allCodes=j.codes||[];
   if(j.settings){if(!$('gPrefix').value)$('gPrefix').value=j.settings.prefix||'RAC';
     if(!$('gSuffix').value)$('gSuffix').value=j.settings.suffix||'TEACHER';}
@@ -635,7 +635,7 @@ async function loadCodes(){try{const j=await api('/api/admin/codes');
     <td>${c.usedBy?esc(((allUsers.find(u=>u.email===c.usedBy)||{}).profile||{}).name||'')+'<br>'+esc(c.usedBy)+(c.usedAt?'<br><small>'+new Date(c.usedAt).toLocaleString()+'</small>':''):'—'}</td>
     <td>${c.status==='unused'?`<button class="bad" onclick="if(confirm('Delete this unused code?'))delCode('${esc(c.code)}')">Delete</button>`:''}</td></tr>`).join('')+'</table>'
    :'<p>No codes generated yet.</p>';renderPendingApprovals();
- }catch(e){$('gErr').textContent=e.message;}}
+ }catch(e){if(!silent)$('gErr').textContent=e.message;}}
 async function genCode(){try{$('gErr').textContent='';
   const j=await api('/api/admin/codes',{method:'POST',body:JSON.stringify({
     studentName:$('gName').value.trim(),courseId:$('gCourse').value||'rac',
@@ -703,9 +703,9 @@ async function addSuggestion(){try{$('sgErr').textContent='Uploading...';
  loadSuggestions();}catch(e){$('sgErr').textContent=e.message;}}
 
 let helpEmail='';
-async function loadHelp(){try{const j=await api('/api/admin/help');
+async function loadHelp(silent){try{const j=await api('/api/admin/help');
   const badge=$('helpUnread');
-  badge.style.display=j.unread?'inline-block':'none';badge.textContent=j.unread+' new';
+  badge.style.display=j.unread?'inline-block':'none';badge.textContent=j.unread+' new';const hn=$('helpNavCount');if(hn)hn.textContent=j.unread?'('+j.unread+')':'';
   $('helpSummary').textContent=(j.totalStudents||0)+' student(s) sent '+(j.totalStudentMessages||0)+
     ' message(s) · '+(j.totalMessages||0)+' total in threads · '+(j.unread||0)+' unread';
   $('helpList').innerHTML=j.threads.length?j.threads.map(t=>
@@ -716,17 +716,17 @@ async function loadHelp(){try{const j=await api('/api/admin/help');
     <span>${t.lastFrom==='admin'?'You: ':''}${esc(t.lastMessage.slice(0,120))}</span><br>
     <small>${new Date(t.lastAt).toLocaleString()}</small></div>`).join('')
    :'<p>No Help messages yet.</p>';
- }catch(e){$('helpList').textContent=e.message;}}
-async function openHelpThread(email){try{helpEmail=email;$('helpErr').textContent='';
+ }catch(e){if(!silent)$('helpList').textContent=e.message;}}
+async function openHelpThread(email,silent){try{helpEmail=email;if(!silent)$('helpErr').textContent='';const chatEl=$('helpChat'),nearBottom=chatEl.scrollHeight-chatEl.scrollTop-chatEl.clientHeight<80,oldChatScroll=chatEl.scrollTop;
   const j=await api('/api/admin/help/thread?email='+encodeURIComponent(email));
   $('helpThread').style.display='block';$('helpList').style.display='none';
   $('helpThreadTitle').textContent=(j.student.name||'Student')+' - '+j.student.email+(j.student.phone?' - '+j.student.phone:'');
   $('helpChat').innerHTML=j.messages.length?j.messages.map(m=>
    `<div class="bubble ${m.from}">${m.image?`<img src="${m.image}" alt="photo">`:''}${m.voiceId?`<audio controls src="/api/help/voice/${m.voiceId}?tok=${encodeURIComponent(tok)}"></audio>`:''}${esc(m.text)}<small>${m.from==='admin'?'You (Admin)':'Student'} · ${new Date(m.at).toLocaleString()}</small></div>`).join('')
    :'<p>No messages in this thread yet.</p>';
-  $('helpChat').scrollTop=$('helpChat').scrollHeight;
-  $('helpThread').scrollIntoView({behavior:'smooth'});
-  loadHelp();
+  $('helpChat').scrollTop=(!silent||nearBottom)?$('helpChat').scrollHeight:oldChatScroll;
+  if(!silent)$('helpThread').scrollIntoView({behavior:'smooth'});
+  if(!silent)loadHelp();
  }catch(e){$('helpErr').textContent=e.message;}}
 let recordedVoice='',helpPhotoData='';
 function togglePlusMenu(){$('plusMenu').classList.toggle('open');}
@@ -804,4 +804,25 @@ async function saveWaSetting(){const v=document.getElementById('waSetting').valu
  document.getElementById('bkashSetting').value=j.settings.bkashNumber||'';document.getElementById('nagadSetting').value=j.settings.nagadNumber||'';document.getElementById('waSettingMsg').textContent='Saved. Contact and payment numbers auto-update in the app for all courses/products.';}
  catch(e){document.getElementById('waSettingMsg').textContent=e.message;}}
 
+
+// Auto-refresh: new students / Help messages / Pending appear without manual refresh.
+// Preserves scroll, open student details, typed forms (inputs are not re-rendered) and focus.
+let adminAutoRefreshing=false;
+async function autoRefreshAdmin(){
+  if(!tok||document.hidden||adminAutoRefreshing)return;
+  if(typeof mediaRec!=='undefined'&&mediaRec&&mediaRec.state==='recording')return;
+  adminAutoRefreshing=true;window.__adminAutoRefresh=true;
+  const y=window.scrollY;
+  const openEmails=[...document.querySelectorAll('.studentcard')].filter(c=>c.querySelector('.studentdetails.open')).map(c=>c.dataset.email);
+  const activeId=document.activeElement&&document.activeElement.id;
+  try{
+    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true)]);
+    if(helpEmail&&$('helpThread').style.display==='block')await openHelpThread(helpEmail,true);
+  }catch(e){}
+  openEmails.forEach(em=>{const card=document.querySelector('.studentcard[data-email="'+CSS.escape(em)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');}});
+  if(Math.abs(window.scrollY-y)>2&&document.activeElement&&document.activeElement.id===activeId)window.scrollTo(0,y);
+  window.__adminAutoRefresh=false;adminAutoRefreshing=false;
+}
+setInterval(autoRefreshAdmin,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoRefreshAdmin();});
 </script></body></html>
