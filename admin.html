@@ -555,15 +555,17 @@ async function delCourse(id){try{await api('/api/admin/courses/delete',{method:'
   body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
 async function restoreCourse(id){try{await api('/api/admin/courses/restore',{method:'POST',
   body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
-const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
+const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['courseBuy','Course Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
+function buyerCourses(u){return Object.entries(u.enrollments||{}).filter(([,e])=>e.status==='approved').map(([cid,e])=>({c:allCourses.find(x=>x.id===cid)||{id:cid,name:cid},e}));}
+function isCourseBuyer(u){return buyerCourses(u).length>0;}
 function catOf(u){ if(u.blocked)return'blocked';
   const es=Object.values(u.enrollments||{});
   if(es.some(e=>e.status==='proof_pending'||e.status==='code_pending'))return'proofPending';
   if(es.some(e=>e.status==='approved')||u.status==='approved')return'approved';
   if(u.status==='proof_pending'||u.status==='code_pending')return'proofPending';
   return'notBought'; }
-function countsOf(){const c={all:allUsers.length,notBought:0,proofPending:0,approved:0,blocked:0};
-  allUsers.forEach(u=>{const k=catOf(u);if(c[k]!=null)c[k]++;});return c;}
+function countsOf(){const c={all:allUsers.length,notBought:0,courseBuy:0,proofPending:0,approved:0,blocked:0};
+  allUsers.forEach(u=>{const k=catOf(u);if(c[k]!=null)c[k]++;if(isCourseBuyer(u))c.courseBuy++;});return c;}
 function renderTabs(){const c=countsOf();
   $('tabs').innerHTML=FILTERS.map(([k,label])=>
    `<button class="tab ${curFilter===k?'active':''}" onclick="setFilter('${k}')">${label} (${c[k]})</button>`).join('');}
@@ -598,16 +600,20 @@ function renderUsers(){
   const q=($('studentSearch')?$('studentSearch').value:'').trim().toLowerCase();
   const semF=$('studentSemester')?$('studentSemester').value:'';
   if(semF)base=base.filter(u=>semOf(u)===semF);
-  if(q)base=base.filter(u=>{const p=u.profile||{};return [p.name,p.phone,p.parentsName,p.parentsNumber,p.boardRoll,u.email].join(' ').toLowerCase().includes(q);});
-  const users=curFilter==='all'?base:base.filter(u=>catOf(u)===curFilter);
+  if(q)base=base.filter(u=>{const p=u.profile||{};return [p.name,p.phone,p.parentsName,p.parentsNumber,p.boardRoll,u.email,buyerCourses(u).map(x=>x.c.name).join(' ')].join(' ').toLowerCase().includes(q);});
+  let users=curFilter==='all'?base:curFilter==='courseBuy'?base.filter(isCourseBuyer):base.filter(u=>catOf(u)===curFilter);
+  if(curFilter==='courseBuy')users=users.slice().sort((a,b)=>Math.max(...buyerCourses(b).map(x=>new Date(x.e.approvedAt||0).getTime()))-Math.max(...buyerCourses(a).map(x=>new Date(x.e.approvedAt||0).getTime())));
   if($('studentCount'))$('studentCount').textContent=users.length+' student(s) shown · '+allUsers.length+' total account(s)';
   if(!allUsers.length){$('users').innerHTML='No one has signed up yet.';return;}
-  if(!users.length){$('users').innerHTML='No student found. Search / semester / tab change kore dekho.';return;}
+  if(!users.length){$('users').innerHTML=curFilter==='courseBuy'?'No course buyer yet. Keu course kinle / approve hole ekhane dekhabe.':'No student found. Search / semester / tab change kore dekho.';return;}
   const courseList=(allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]);
   $('users').innerHTML=users.map((u,idx)=>{const p=u.profile||{};const did='student-'+idx+'-'+String(u.email).replace(/[^a-z0-9]/gi,'');
    const bought=Object.values(u.enrollments||{}).some(e=>e.status==='approved');
+   const buys=buyerCourses(u);
+   const buyLine=curFilter==='courseBuy'&&buys.length?`<div style="margin:6px 0;padding:8px 10px;background:#e8f7ee;border:1px solid #1a7f37;border-radius:10px">🛒 <b>Course Buy:</b><br>${buys.map(({c,e})=>`<b>${esc(c.name)}</b> · ${c.isFree||e.paidAmount===0?'Free / Approved':'Paid ৳'+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0))+' / Approved'}${e.approvedAt?' · '+new Date(e.approvedAt).toLocaleString():''}`).join('<br>')}</div>`:'';
    return `<div class="studentcard" data-email="${esc(u.email)}">
    <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''}${u.specialAccount?'<span class="approvedbadge" style="background:#7a5c00">⭐ Special</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
+   ${buyLine}
    <div>${phoneLinks(p.phone)}</div>
    <div class="studentdetails" id="${did}">
    ${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
@@ -628,7 +634,7 @@ function renderUsers(){
    ${courseList.map(c=>{const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
      return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
      <span class="badge ${e.status}">${({pending:'Did Not Buy / Not Paid',proof_pending:'Paid - Proof Pending Approval',code_pending:'Code Used - Pending Approval',approved:(c.isFree?'Free / Approved':'Paid / Approved'),rejected:'Rejected'}[e.status]||e.status)}</span><br>
-     ${e.activationCode?`<span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
+     ${e.activationCode?`<span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.status==='approved'?`<span class="lbl">Paid amount</span><br><b>${c.isFree||e.paidAmount===0?'Free':'৳'+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0))}</b><br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
      ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}
