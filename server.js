@@ -1230,18 +1230,23 @@ const server = http.createServer(async (req,res)=>{
         else if(action==='reject'){e.status='rejected';}
         else if(action==='block'){u.blocked=true;}
         else if(action==='unblock'){u.blocked=false;}
-        else if(action==='resetStudent'){
-          // Reset for a misbehaving student: revoke ALL course access +
-          // clear pending proof/code, unlock device for next login.
+        else if(action==='resetAccount'||action==='resetStudent'){
+          // ACCOUNT RESET (option 2): revoke ALL course access + clear
+          // pending proof/code ONLY. Device lock is NOT touched, and this
+          // does not wipe/reset the student's phone (impossible from here).
           // Account, profile, password and chat are kept.
           Object.keys(u.enrollments||{}).forEach(k=>{u.enrollments[k]={status:'pending',proofFile:null,proofAt:null,approvedAt:null,paidAmount:null,activationCode:null,pendingAt:null};});
           u.enrollments=u.enrollments||{}; u.enrollments.rac={status:'pending',proofFile:null,proofAt:null,approvedAt:null,paidAmount:null,activationCode:null,pendingAt:null};
           db.activationCodes.forEach(c=>{if(c.usedBy===email){c.status='used';c.approvedAt=null;}});
-          u.deviceUnlocked=true;
-          logActivity('reset','admin','Student reset by admin: '+email+' - all course access and pending removed, device unlocked for next login.');
+          logActivity('reset','admin','Account reset by admin: '+email+' - all course access and pending removed. Device lock unchanged.');
         }
-        else if(action==='resetDevice'||action==='unlockDevice'){u.deviceUnlocked=true;
-          logActivity('device','admin','Device unlocked for '+email+' - next login from a new phone will auto-lock to that phone.');}
+        else if(action==='resetDevice'||action==='unlockDevice'){
+          // DEVICE RESET (option 1): unlock for the NEXT login only. That
+          // login auto-binds and auto-locks permanently to the new phone
+          // (see /api/login); the old phone's token then dies. Course
+          // access is kept. This does not wipe/reset the whole phone.
+          u.deviceUnlocked=true;
+          logActivity('device','admin','Device reset for '+email+' - next login from a new phone will auto-lock permanently to that phone. Course access kept.');}
         else if(action==='lockDevice'){ if(!u.lastDeviceId) return send(res,400,{error:'Student has not logged in from a new phone yet. Unlock first, let them login, then Lock.'});
           u.deviceId=u.lastDeviceId; if(u.lastDeviceName)u.deviceName=u.lastDeviceName; u.deviceUnlocked=false;
           logActivity('device','admin','Device locked for '+email+' to the latest phone.');}
