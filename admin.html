@@ -19,7 +19,7 @@ button{border:0;border-radius:9px;padding:10px 14px;font-weight:700;cursor:point
 table{width:100%;border-collapse:collapse;font-size:14px}
 td,th{padding:9px 6px;border-bottom:1px solid #e3e8ec;text-align:left;vertical-align:top}
 .badge{border-radius:99px;padding:2px 10px;font-size:12px;font-weight:700;background:#eee}
-.approved{background:#d3f2dd}.approvedbadge{display:inline-block;background:#1a7f37;color:#fff;font-weight:900;font-size:12px;padding:3px 9px;border-radius:99px;margin-left:7px;vertical-align:middle;white-space:nowrap}.studentlistbtn{background:#1a7f37!important;color:#fff!important;font-weight:900;border:2px solid #145c28!important}.proof_pending,.code_pending{background:#fff0c2}.unused{background:#e8eef2}.used{background:#fff0c2}.rejected{background:#ffd7d7}.blocked{background:#111;color:#fff}
+.approved{background:#d3f2dd}.approvedbadge{display:inline-block;background:#1a7f37;color:#fff;font-weight:900;font-size:12px;padding:3px 9px;border-radius:99px;margin-left:7px;vertical-align:middle;white-space:nowrap}.studentlistbtn{background:#1a7f37!important;color:#fff!important;font-weight:900;border:2px solid #145c28!important}.pendingbtn{background:#f59e0b!important;color:#111!important;font-weight:900;border:2px solid #b45309!important}.pendingtablewrap{overflow-x:auto}.pendingtablewrap table{min-width:760px}.proof_pending,.code_pending{background:#fff0c2}.unused{background:#e8eef2}.used{background:#fff0c2}.rejected{background:#ffd7d7}.blocked{background:#111;color:#fff}
 img.proof{max-width:100%;border-radius:10px;margin-top:8px}
 img.avatar{width:52px;height:52px;border-radius:50%;object-fit:cover;display:block;margin-bottom:6px;background:#e8eef2}
 .lbl{color:#667;font-size:12px}
@@ -77,11 +77,15 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
-<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a></div></div>
+<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a></div></div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
-<div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button></div>
+<div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
 <div id="segmentView"><p class="hint">Showing all courses, content and students.</p></div></div>
+<div class="card" id="pendingCard"><h2>Pending List</h2>
+<p class="hint">Code diye Unlock chap dile, ba Documents-e payment proof dile, student ekhane Pending hobe. Document / code jachai kore Approve ba Reject koro.</p>
+<button class="ghost" onclick="loadUsers();loadCodes();">Refresh Pending Approval</button>
+<div id="pendingApprovals">Loading...</div></div>
 <div class="card" id="updatesCard"><h2>Updates</h2>
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
@@ -138,6 +142,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="err" id="cErr"></div><input id="cSearch" type="search" placeholder="Search courses..." oninput="renderCourseList()"><label>Department filter <select id="cDeptFilter" onchange="renderCourseList()"><option value="">All Departments</option><option value="">All Departments</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label><div id="cList"></div></div>
 <div class="card" id="productsCard"><h2>Shop Products</h2>
 <p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit or Delete any product here. Changes auto-update in the app. Delete keeps past orders safe; Restore brings it back.</p>
+<div id="prForm"><h3 id="prFormTitle">Add Product</h3>
 <input id="prName" placeholder="Product name, e.g. RAC Book">
 <input id="prPrice" type="number" placeholder="Price (taka), e.g. 300">
 <input id="prOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 450">
@@ -147,7 +152,8 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Product photo <input id="prPhoto" type="file" accept="image/*"></label>
 <img id="prPhotoPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
 <button class="big" id="prSaveBtn" onclick="saveProduct()">Add Product</button>
-<div class="err" id="prErr"></div><div id="prList"></div>
+<button class="ghost" id="prCancelBtn" style="display:none" onclick="cancelEditProduct()">Cancel Edit</button>
+<div class="err" id="prErr"></div></div><div id="prList"></div>
 <h3>Product Orders (payment proof)</h3><div id="prOrders"></div></div>
 <div class="card"><h2>Activation Code Generator</h2>
 <p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats and works for one account only. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
@@ -339,11 +345,21 @@ async function loadProducts(){try{const j=await api('/api/admin/products');
   <small>${new Date(o.at).toLocaleString()} - ${esc(o.status)}</small><br>
   <button class="ghost" onclick="viewProductProof('${o.id}')">View Proof</button></div>`).join(''):'<p>No product orders yet.</p>';
  }catch(e){$('prErr').textContent=e.message;}}
-function editProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr)return;editProductId=id;
- $('prName').value=pr.name;$('prPrice').value=pr.price;$('prOldPrice').value=pr.oldPrice||'';
+function editProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr){alert('Product not found. Tap Refresh / reload admin.');return;}editProductId=id;
+ $('prName').value=pr.name||'';$('prPrice').value=pr.price??'';$('prOldPrice').value=pr.oldPrice||'';
  $('prBkash').value=pr.bkash||'';$('prNagad').value=pr.nagad||'';$('prDesc').value=pr.description||'';
- productPhotoData='';$('prPhoto').value='';$('prSaveBtn').textContent='Save Product';
- $('prErr').textContent='Editing '+pr.name+' - change and tap Save Product.';}
+ productPhotoData='';$('prPhoto').value='';
+ if(pr.photo){$('prPhotoPreview').src=pr.photo;$('prPhotoPreview').style.display='block';}else $('prPhotoPreview').style.display='none';
+ $('prSaveBtn').textContent='Save Product';$('prCancelBtn').style.display='inline-block';
+ $('prFormTitle').textContent='Edit Product: '+pr.name;
+ $('prErr').textContent='Editing '+pr.name+' - change and tap Save Product.';
+ const f=$('prForm');f.style.outline='3px solid #f2c94c';f.style.borderRadius='12px';f.style.padding='10px';
+ f.scrollIntoView({behavior:'smooth',block:'start'});
+ setTimeout(()=>{try{$('prName').focus({preventScroll:true});}catch(e){$('prName').focus();}},350);}
+function cancelEditProduct(){editProductId='';productPhotoData='';
+ $('prName').value='';$('prPrice').value='';$('prOldPrice').value='';$('prBkash').value='';$('prNagad').value='';$('prDesc').value='';$('prPhoto').value='';
+ $('prPhotoPreview').style.display='none';$('prSaveBtn').textContent='Add Product';$('prCancelBtn').style.display='none';
+ $('prFormTitle').textContent='Add Product';$('prErr').textContent='';$('prForm').style.outline='none';}
 async function saveProduct(){try{$('prErr').textContent='';
  await api('/api/admin/products',{method:'POST',body:JSON.stringify({id:editProductId||undefined,
   name:$('prName').value.trim(),price:$('prPrice').value,oldPrice:$('prOldPrice').value,
@@ -351,7 +367,8 @@ async function saveProduct(){try{$('prErr').textContent='';
   photo:productPhotoData||undefined})});
  editProductId='';productPhotoData='';$('prName').value='';$('prPrice').value='';$('prOldPrice').value='';
  $('prBkash').value='';$('prNagad').value='';$('prDesc').value='';$('prPhoto').value='';
- $('prPhotoPreview').style.display='none';$('prSaveBtn').textContent='Add Product';
+ $('prPhotoPreview').style.display='none';$('prSaveBtn').textContent='Add Product';$('prCancelBtn').style.display='none';
+ $('prFormTitle').textContent='Add Product';$('prForm').style.outline='none';
  $('prErr').textContent='Product saved.';loadProducts();}catch(e){$('prErr').textContent=e.message;}}
 function confirmDelProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr)return;
  if(confirm('Delete "'+pr.name+'" from the app Shop?\n\nStudents will no longer see or buy it. Past orders and payment proofs stay safe in admin. You can Restore it later.'))delProduct(id);}
@@ -406,6 +423,10 @@ async function saveHome(){try{$('hvErr').textContent='Saving...';
 const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electronics','Architecture','Textile','Automobile','Other'];
 function departmentOptions(c){return '<option value="">No department</option>'+DEPARTMENTS.map(d=>'<option'+(c&&c.department===d?' selected':'')+'>'+d+'</option>').join('');}
 function semesterOptions(c){const cur=(c&&c.category==='english')?'english':(c&&c.semester?String(c.semester):'');let h='<option value="">General / No segment</option>';for(let i=1;i<=8;i++)h+='<option value="'+i+'"'+(cur===String(i)?' selected':'')+'>Semester '+i+'</option>';h+='<option value="english"'+(cur==='english'?' selected':'')+'>English</option>';return h;}
+function toggleCourseEdit(id){const b=document.getElementById('cEditBox-'+id);if(!b)return;
+ const open=b.style.display==='none';b.style.display=open?'block':'none';
+ if(open){b.scrollIntoView({behavior:'smooth',block:'start'});
+  setTimeout(()=>{const n=document.getElementById('cname-'+id);if(n)try{n.focus({preventScroll:true});}catch(e){n.focus();}},350);}}
 async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  const v=k=>document.getElementById(k+'-'+id).value.trim();
  try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,isFree:(document.getElementById('cEdit-'+id+'Access')||{}).value==='free',price:+v('cprice')||0,
@@ -423,7 +444,10 @@ function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('
   $('cList').innerHTML=shown.length?'<h3>'+segLabel(adminSegment)+' courses ('+totalShown+')</h3>'+(totalShown>50?'<p class="hint">Showing first 50 - search or filter to find a course.</p>':'')+shown.map(c=>
    `<div style="margin:12px 0"><img loading="lazy" decoding="async" src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b>${c.deletedAt?' <span class="badge blocked">Deleted from app</span>':''}<br>${c.isFree?'<span class="freebadge">FREE</span>':((c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:'')+'<b>'+c.price+' taka</b>')}${c.category==='english'?' · <b>English</b>':(c.semester?' · <b>Semester '+c.semester+'</b>':'')}
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
-    ${c.deletedAt?`<button class="ghost" onclick="restoreCourse('${c.id}')">Restore</button>`:`<button class="bad" onclick="confirmDelCourse('${c.id}')">Delete</button>`}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
+    <button class="ghost" onclick="toggleCourseEdit('${c.id}')">Edit</button>
+    ${c.deletedAt?`<button class="ghost" onclick="restoreCourse('${c.id}')">Restore</button>`:`<button class="bad" onclick="confirmDelCourse('${c.id}')">Delete</button>`}</p>
+   <div id="cEditBox-${c.id}" style="display:none;outline:3px solid #f2c94c;border-radius:12px;padding:10px;margin:8px 0">
+   <h3>Edit Course: ${esc(c.name)}</h3><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
    <input id="cname-${c.id}" value="${esc(c.name)}" placeholder="Course name">
    ${accessToggleHtml('cEdit-'+c.id,!!c.isFree)}
    <div class="pricefields-cEdit-${c.id}" style="display:${c.isFree?'none':'block'}"><input id="cprice-${c.id}" type="number" value="${c.price}" placeholder="Price (taka)">
@@ -432,10 +456,11 @@ function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('
    <div class="pricefields-cEdit-${c.id}" style="display:${c.isFree?'none':'block'}"><input id="cbkash-${c.id}" value="${esc(c.bkash||'')}" placeholder="bKash number (optional)">
    <input id="cnagad-${c.id}" value="${esc(c.nagad||'')}" placeholder="Nagad number (optional)"></div>
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
-   <button class="ghost" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button></div>`).join('')
+   <button class="big" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button>
+   <button class="ghost" onclick="toggleCourseEdit('${c.id}')">Cancel Edit</button></div></div>`).join('')
    :'<p>No course in this segment yet.</p>';
   renderSegmentView();}
-async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];renderCourseList();
+async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];renderCourseList();renderPendingApprovals();
   const active=allCourses.filter(c=>!c.deletedAt);
   $('lCourse').innerHTML=active.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
  $('vCourse').innerHTML=active.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
@@ -468,10 +493,11 @@ async function restoreCourse(id){try{await api('/api/admin/courses/restore',{met
   body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
 const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
 function catOf(u){ if(u.blocked)return'blocked';
-  if(u.status==='approved')return'approved';
+  const es=Object.values(u.enrollments||{});
+  if(es.some(e=>e.status==='proof_pending'||e.status==='code_pending'))return'proofPending';
+  if(es.some(e=>e.status==='approved')||u.status==='approved')return'approved';
   if(u.status==='proof_pending'||u.status==='code_pending')return'proofPending';
-  if(u.status==='pending'&&!u.hasProof)return'notBought';
-  return'other'; }
+  return'notBought'; }
 function countsOf(){const c={all:allUsers.length,notBought:0,proofPending:0,approved:0,blocked:0};
   allUsers.forEach(u=>{const k=catOf(u);if(c[k]!=null)c[k]++;});return c;}
 function renderTabs(){const c=countsOf();
@@ -534,9 +560,52 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
    <div>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`:`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
    <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button></div>
    </div></div>`;}).join('');}
+
+function pendingEntries(){const rows=[];
+  allUsers.forEach(u=>{Object.entries(u.enrollments||{}).forEach(([cid,e])=>{
+    if(e.status==='proof_pending'||e.status==='code_pending'){
+      const c=allCourses.find(x=>x.id===cid)||{id:cid,name:cid};
+      const rec=(typeof allCodes!=='undefined'?allCodes:[]).find(x=>x.code===e.activationCode);
+      rows.push({u,c,e,at:e.proofAt||(rec&&rec.usedAt)||u.createdAt});}});});
+  return rows.sort((a,b)=>new Date(b.at||0)-new Date(a.at||0));}
+function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
+  const rows=pendingEntries();
+  const label=rows.length?'('+rows.length+')':'';
+  if($('pendingNavCount'))$('pendingNavCount').textContent=label;
+  if($('pendingTabCount'))$('pendingTabCount').textContent=label;
+  if(!rows.length){el.innerHTML='<p>No pending approval. Code ba payment proof dile ekhane asbe.</p>';return;}
+  // Exact first-admin Students table presentation, pending students only.
+  const byStudent={};rows.forEach(r=>{(byStudent[r.u.email]=byStudent[r.u.email]||{u:r.u,items:[]}).items.push(r);});
+  el.innerHTML='<div class="pendingtablewrap"><table><tr><th>Student</th><th>Phone / Contact</th><th>Sign up / Device</th><th>Courses / Payment Proof</th><th>Action</th></tr>'+
+   Object.values(byStudent).map(({u,items})=>{const p=u.profile||{};return `<tr>
+   <td>${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
+   <span class="lbl">Name</span><br><b>${esc(p.name||'—')}</b><br>
+   <span class="lbl">Board Roll</span><br>${esc(p.boardRoll||'—')}<br>
+   <span class="lbl">Gmail</span><br>${esc(u.email)}<br>${u.verified===false?'<span class="badge rejected">Unverified Gmail</span>':'<span class="badge approved">Verified Gmail</span>'}</td>
+   <td><span class="lbl">Phone Number</span><br>${phoneLinks(p.phone)}<br>
+   <span class="lbl">Institute</span><br>${esc(p.institute||'—')}<br>
+   <span class="lbl">Semester</span><br>${esc(p.semester||'—')}<br>
+   <span class="lbl">Parents Name</span><br>${esc(p.parentsName||'—')}<br>
+   <span class="lbl">Parents Number</span><br>${phoneLinks(p.parentsNumber)}</td>
+   <td>${new Date(u.createdAt).toLocaleString()}<br>
+   <span class="lbl">Device ID</span><br><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small><br>
+   <span class="lbl">Last login</span><br>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</td>
+   <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${items.map(({c,e,at})=>{
+     return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
+     <span class="badge ${e.status}">${({pending:'Pending',proof_pending:'Proof Pending',code_pending:'Code Pending Approval',approved:'Approved',rejected:'Rejected'}[e.status]||e.status)}</span><br>
+     ${e.activationCode?`<br><span class="lbl">Activation code</span><br><b>${esc(e.activationCode)}</b><br>`:''}
+     ${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}
+     ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
+     <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
+     <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
+   <td>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`
+              :`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
+   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button>
+   </td></tr>`;}).join('')+'</table></div>';}
+function openPendingApprovals(){renderPendingApprovals();$('pendingCard').scrollIntoView({behavior:'smooth',block:'start'});loadUsers();loadCodes();}
 async function loadUsers(){try{const j=await api('/api/admin/users');
   allUsers=j.users||[]; if(j.courses)allCourses=j.courses;
-  renderTabs();renderUsers();
+  renderTabs();renderUsers();renderPendingApprovals();
  }catch(e){$('users').textContent=e.message;}}
 async function viewProof(email,courseId,btn){
   const r=await fetch('/api/admin/proof?email='+encodeURIComponent(email)+'&courseId='+encodeURIComponent(courseId||'rac'),
@@ -558,7 +627,7 @@ async function loadCodes(){try{const j=await api('/api/admin/codes');
     <td><span class="badge ${c.status}">${({unused:'Unused',used:'Used - Pending Approval',approved:'Approved'}[c.status]||c.status)}</span></td>
     <td>${c.usedBy?esc(((allUsers.find(u=>u.email===c.usedBy)||{}).profile||{}).name||'')+'<br>'+esc(c.usedBy)+(c.usedAt?'<br><small>'+new Date(c.usedAt).toLocaleString()+'</small>':''):'—'}</td>
     <td>${c.status==='unused'?`<button class="bad" onclick="if(confirm('Delete this unused code?'))delCode('${esc(c.code)}')">Delete</button>`:''}</td></tr>`).join('')+'</table>'
-   :'<p>No codes generated yet.</p>';
+   :'<p>No codes generated yet.</p>';renderPendingApprovals();
  }catch(e){$('gErr').textContent=e.message;}}
 async function genCode(){try{$('gErr').textContent='';
   const j=await api('/api/admin/codes',{method:'POST',body:JSON.stringify({
