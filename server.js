@@ -1043,8 +1043,12 @@ const server = http.createServer(async (req,res)=>{
         db.takaResetAt=new Date().toISOString();
         logActivity('taka-reset','admin','Taka Hisab reset to 0. Students, courses, access and orders were NOT deleted; only taka counting restarted.');
         save(); return send(res,200,{ok:true,takaResetAt:db.takaResetAt}); }
-      if (p==='/api/admin/activity' && req.method==='GET')
-        return send(res,200,{activity:(db.activity||[]).slice(0,200)});
+      if (p==='/api/admin/activity' && req.method==='GET'){
+        const all=db.activity||[];
+        const dhakaKey=d=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
+        const todayDate=dhakaKey(new Date());
+        const todayCount=all.filter(a=>{const d=new Date(a.at);return !isNaN(d)&&dhakaKey(d)===todayDate;}).length;
+        return send(res,200,{activity:all.slice(0,200),todayCount,totalCount:all.length,todayDate});}
       if (p==='/api/admin/activity/clear' && req.method==='POST'){
         db.activity=[]; save(); return send(res,200,{ok:true,activity:[]});}
       if (p.startsWith('/api/admin/activity/') && req.method==='DELETE'){

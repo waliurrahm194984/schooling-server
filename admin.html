@@ -78,6 +78,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 @media(min-width:640px){.quickgrid{grid-template-columns:repeat(6,1fr)}}
 @keyframes cardflash{0%{box-shadow:0 0 0 4px #ffc857}100%{box-shadow:0 1px 5px rgba(0,0,0,.1)}}
 .cardflash{animation:cardflash 1.6s ease-out}
+.countbadge{display:inline-block;background:#b00020;color:#fff;border-radius:99px;padding:1px 9px;font-size:13px;font-weight:900;vertical-align:middle;margin-left:4px;min-width:24px;text-align:center}
+.updatecountbox{background:#12284b;color:#fff;border-radius:12px;padding:12px 14px;margin:10px 0;font-size:15px}
+.updatecountbox b{color:#ffc857;font-size:20px}
+.updatenum{display:inline-block;background:#b00020;color:#fff;border-radius:99px;padding:1px 9px;font-size:12px;font-weight:900;margin-right:6px}
+.updategroup{margin:14px 0 4px;color:#12284b}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
 <main>
@@ -94,7 +99,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="quickgrid">
 <button type="button" onclick="goAdminSection('summaryCard')">Summary</button>
 <button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
-<button type="button" onclick="goAdminSection('updatesCard')">Updates</button>
+<button type="button" onclick="loadActivity();goAdminSection('updatesCard')">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('noticeCard')">Notice</button>
 <button type="button" onclick="goAdminSection('contactCard')">Contact Settings</button>
 <button type="button" onclick="goAdminSection('teacherCard')">Teacher Panel</button>
@@ -107,7 +112,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button type="button" onclick="goAdminSection('classVideoCard')">Class Video</button>
 <button type="button" class="qdark" onclick="goAdminSection('appControlCard')">App Control</button>
 <button type="button" class="qgold" onclick="loadSpecialAccounts();goAdminSection('specialAccountCard')">⭐ Special Account <span id="specialNavCount"></span></button>
-<button type="button" onclick="loadHelp();goAdminSection('helpCard')">Help Messages <span id="helpNavCount"></span></button>
+<button type="button" onclick="loadHelp();goAdminSection('helpCard')">Help Messages <span id="helpNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" class="qorange" onclick="openPendingApprovals()">Pending List <span id="pendingNavCount"></span></button>
 <button type="button" onclick="loadCodes();goAdminSection('codeGenCard')">Code Generator</button>
 </div></div>
@@ -120,8 +125,9 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
 <div id="segmentView"><p class="hint">Showing all courses, content and students.</p></div></div>
-<div class="card" id="updatesCard"><h2>Updates</h2>
-<p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
+<div class="card" id="updatesCard"><h2>Updates <span id="updatesHeadCount" class="countbadge" style="display:none"></span></h2>
+<div class="updatecountbox" id="updatesCountBox">📅 Today: <b>…</b> update(s)</div>
+<p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages. The red number is today's update count (1, 2, 3…), counted by Bangladesh (Dhaka) date. It refreshes automatically.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
 <div id="activityList">Loading...</div></div>
 <div class="card" id="noticeCard"><h2>Send Notice to All Students 🔔</h2>
@@ -495,12 +501,28 @@ async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,accessType:(document.getElementById('cEdit-'+id+'Access')||{}).value||'buy',isFree:(document.getElementById('cEdit-'+id+'Access')||{}).value==='free',comingSoon:(document.getElementById('cEdit-'+id+'Access')||{}).value==='coming',price:+v('cprice')||0,
   oldPrice:+v('coldp')||null,chapters:+v('cchapters')||null,department:v('cdept'),segment:v('csem'),bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
   $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
-async function loadActivity(){try{const j=await api('/api/admin/activity');
+function dhakaDateKey(d){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}}
+async function loadActivity(silent){try{const j=await api('/api/admin/activity');
+  const list=j.activity||[];
+  const todayKey=j.todayDate||dhakaDateKey(new Date());
+  const todayListed=list.filter(a=>dhakaDateKey(new Date(a.at))===todayKey).length;
+  const todayCount=(typeof j.todayCount==='number')?j.todayCount:todayListed;
+  const totalCount=(typeof j.totalCount==='number')?j.totalCount:list.length;
+  ['updatesNavCount','updatesHeadCount'].forEach(id=>{const b=$(id);if(b){b.textContent=todayCount;b.style.display='inline-block';b.title="Today's updates";}});
+  const todayLabel=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'}).format(new Date());
+  if($('updatesCountBox'))$('updatesCountBox').innerHTML='📅 Today ('+esc(todayLabel)+'): <b>'+todayCount+'</b> update(s) &nbsp;·&nbsp; Total saved: <b>'+totalCount+'</b>';
   const icons={profile:'✎',signup:'👤',proof:'🧾',code:'🔑',help:'💬',verify:'✉'};
-  $('activityList').innerHTML=(j.activity&&j.activity.length)?j.activity.map(a=>
-   `<p style="border-bottom:1px solid #e3ebf1;padding:8px 0;margin:0">${icons[a.type]||'•'} <b>${esc(a.type)}</b> - ${esc(a.detail)}<br><small>${esc(a.email)} · ${new Date(a.at).toLocaleString()}</small> <button class="bad" onclick="delActivity('${a.id}')">Delete</button></p>`).join('')
+  let todaySeen=0,group='';
+  $('activityList').innerHTML=list.length?list.map(a=>{
+   const isToday=dhakaDateKey(new Date(a.at))===todayKey;
+   let head='';
+   const g=isToday?'today':'earlier';
+   if(g!==group){group=g;head='<h3 class="updategroup">'+(isToday?'Today ('+todayCount+')':'Earlier')+'</h3>';}
+   const num=isToday?'<span class="updatenum">'+(todayCount-todaySeen++)+'</span>':'';
+   return head+`<p style="border-bottom:1px solid #e3ebf1;padding:8px 0;margin:0">${num}${icons[a.type]||'•'} <b>${esc(a.type)}</b> - ${esc(a.detail)}<br><small>${esc(a.email)} · ${new Date(a.at).toLocaleString()}</small> <button class="bad" onclick="delActivity('${a.id}')">Delete</button></p>`;
+  }).join('')
    :'<p>No updates yet.</p>';
- }catch(e){$('activityList').textContent=e.message;}}
+ }catch(e){if(!silent)$('activityList').textContent=e.message;}}
 async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'DELETE'});loadActivity();}catch(e){alert(e.message);}}
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
 function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('cSearch').value:'').trim().toLowerCase(),df=$('cDeptFilter')?$('cDeptFilter').value:'';if(df)shown=shown.filter(c=>(c.department||'')===df);if(q)shown=shown.filter(c=>(c.name+' '+(c.department||'')).toLowerCase().includes(q));const totalShown=shown.length;shown=shown.slice(0,50);
@@ -783,7 +805,7 @@ async function addSuggestion(){try{$('sgErr').textContent='Uploading...';
 let helpEmail='';
 async function loadHelp(silent){try{const j=await api('/api/admin/help');
   const badge=$('helpUnread');
-  badge.style.display=j.unread?'inline-block':'none';badge.textContent=j.unread+' new';const hn=$('helpNavCount');if(hn)hn.textContent=j.unread?'('+j.unread+')':'';
+  const unreadCount=j.unread||0;badge.style.display='inline-block';badge.textContent=unreadCount;badge.title='Unread Help messages';const hn=$('helpNavCount');if(hn){hn.textContent=unreadCount;hn.style.display='inline-block';hn.title='Unread Help messages';}
   $('helpSummary').textContent=(j.totalStudents||0)+' student(s) sent '+(j.totalStudentMessages||0)+
     ' message(s) · '+(j.totalMessages||0)+' total in threads · '+(j.unread||0)+' unread';
   $('helpList').innerHTML=j.threads.length?j.threads.map(t=>
@@ -920,7 +942,7 @@ async function autoRefreshAdmin(){
   const openEmails=[...document.querySelectorAll('.studentcard')].filter(c=>c.querySelector('.studentdetails.open')).map(c=>c.dataset.email);
   const activeId=document.activeElement&&document.activeElement.id;
   try{
-    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true)]);
+    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true)]);
     if(helpEmail&&$('helpThread').style.display==='block')await openHelpThread(helpEmail,true);
   }catch(e){}
   openEmails.forEach(em=>{const card=document.querySelector('.studentcard[data-email="'+CSS.escape(em)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');}});
