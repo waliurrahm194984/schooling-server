@@ -61,7 +61,20 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 .quicknav{display:flex;flex-wrap:wrap;gap:8px}#segmentTabs{gap:5px}#segmentTabs .tab{padding:6px 9px;font-size:12.5px}.segcourse{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;margin:7px 0;border-radius:12px}.segbox{border:1.5px solid #d7e3ec;border-radius:14px;padding:14px;margin:14px 0;background:#fbfdff}
 .accesstoggle{display:flex;gap:8px;margin:8px 0}.accesstoggle button{flex:1;background:#e8eef2;color:#0b3d5c;padding:12px}.accesstoggle button.active{background:#0b3d5c;color:#fff}.accesstoggle button.freebtn.active{background:#1a7f37}.comingbadge{background:#fff3cd;color:#8a6d00;border:1px solid #e6c65c;border-radius:99px;padding:2px 10px;font-weight:900}.accesstoggle .comingbtn.active{background:#b8860b!important;color:#fff!important}.freebadge{background:#d3f2dd;color:#14532d;border-radius:99px;padding:2px 10px;font-weight:800}
 .studentcard{border:1.5px solid #d7e3ec;border-radius:14px;padding:12px;margin:10px 0;background:#fbfdff}.studenthead{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;border-radius:12px}.studentdetails{display:none;padding:12px 4px 4px}.studentdetails.open{display:block}.detailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.detailgrid b{display:block;word-break:break-word}
-.quicknav a{background:#e8eef2;color:#0b3d5c;text-decoration:none;font-weight:800;border-radius:999px;padding:9px 13px}
+ .quicknav a{background:#e8eef2;color:#0b3d5c;text-decoration:none;font-weight:800;border-radius:999px;padding:9px 13px}
+.card{scroll-margin-top:14px}
+.quickfind{border:2px solid #12284b;background:linear-gradient(180deg,#fff,#f7faff)}
+.quickfind h2{margin:0 0 4px;color:#12284b}
+.quickgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}
+.quickgrid button{background:#e8eef2;color:#0b3d5c;border:1.5px solid #cbd6de;border-radius:12px;padding:12px 6px;font-size:13.5px;line-height:1.25;min-height:48px;margin:0}
+.quickgrid button:active{background:#12284b;color:#fff}
+.quickgrid .qgreen{background:#1a7f37;color:#fff;border-color:#145c28}
+.quickgrid .qorange{background:#f59e0b;color:#111;border-color:#b45309}
+.quickgrid .qgold{background:#fff3cd;color:#6b4e00;border-color:#e6c65c}
+.quickgrid .qdark{background:#12284b;color:#fff;border-color:#12284b}
+@media(min-width:640px){.quickgrid{grid-template-columns:repeat(6,1fr)}}
+@keyframes cardflash{0%{box-shadow:0 0 0 4px #ffc857}100%{box-shadow:0 1px 5px rgba(0,0,0,.1)}}
+.cardflash{animation:cardflash 1.6s ease-out}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
 <main>
@@ -73,11 +86,33 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 </div>
 <div id="panel" style="display:none">
 <div class="card" style="display:flex;justify-content:space-between;align-items:center"><b>Admin Panel</b><button class="bad" onclick="logout()">Logout</button></div>
+<div class="card quickfind" id="quickFindCard"><h2>⚡ Quick Find — All Segments</h2>
+<p class="hint">Ja khujcho, oi button-e tap koro — soja oi segment-e niye jabe.</p>
+<div class="quickgrid">
+<button type="button" onclick="goAdminSection('summaryCard')">Summary</button>
+<button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
+<button type="button" onclick="goAdminSection('updatesCard')">Updates</button>
+<button type="button" onclick="goAdminSection('noticeCard')">Notice</button>
+<button type="button" onclick="goAdminSection('contactCard')">Contact Settings</button>
+<button type="button" onclick="goAdminSection('teacherCard')">Teacher Panel</button>
+<button type="button" onclick="goAdminSection('homeVideosCard')">Home Videos &amp; Live Class</button>
+<button type="button" onclick="goAdminSection('coursesCard')">Courses</button>
+<button type="button" onclick="goAdminSection('productsCard')">Shop</button>
+<button type="button" class="qgreen" onclick="goAdminSection('studentsCard')">Student List</button>
+<button type="button" onclick="goAdminSection('lessonCard')">Add Lesson</button>
+<button type="button" onclick="goAdminSection('suggestionsCard')">Super Suggestions</button>
+<button type="button" onclick="goAdminSection('classVideoCard')">Class Video</button>
+<button type="button" class="qdark" onclick="goAdminSection('appControlCard')">App Control</button>
+<button type="button" class="qgold" onclick="loadSpecialAccounts();goAdminSection('specialAccountCard')">⭐ Special Account <span id="specialNavCount"></span></button>
+<button type="button" onclick="loadHelp();goAdminSection('helpCard')">Help Messages <span id="helpNavCount"></span></button>
+<button type="button" class="qorange" onclick="openPendingApprovals()">Pending List <span id="pendingNavCount"></span></button>
+<button type="button" onclick="loadCodes();goAdminSection('codeGenCard')">Code Generator</button>
+</div></div>
 <div class="card" id="summaryCard"><h2>Summary</h2>
 <p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
-<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#specialAccountCard" onclick="loadSpecialAccounts();">Special Account <span id="specialNavCount"></span></a><a href="#helpCard" onclick="loadHelp();">Help Messages <span id="helpNavCount"></span></a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a><a href="#codeGenCard" onclick="loadCodes();">Code Generator</a></div></div>
+</div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
@@ -93,7 +128,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="big" id="noticeSendBtn" onclick="sendNotice()">Send Notice to All</button>
 <div id="noticeResult" class="hint"></div><div class="err" id="noticeErr"></div>
 <h3>Sent Notices</h3><div id="noticeList">Loading...</div></div>
-<div class="card"><h2>Contact Settings</h2>
+<div class="card" id="contactCard"><h2>Contact Settings</h2>
 <p class="hint">WhatsApp, email, and global bKash/Nagad numbers. Global payment numbers show on every course and product in the app automatically (a course/product own number, if set, is used instead). Edit anytime - no app update needed.</p>
 <label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
@@ -101,7 +136,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Nagad Number (all courses/products) <input id="nagadSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <button class="btn" onclick="saveWaSetting()">Save Contact Settings</button>
 <div id="waSettingMsg" class="hint"></div></div>
-<div class="card"><h2>Teacher Panel (Home)</h2>
+<div class="card" id="teacherCard"><h2>Teacher Panel (Home)</h2>
 <p class="hint">Teacher cards shown on the app Home screen, sliding left-right. Add photo, name, introduction and where the teacher studied.</p>
 <input id="tName" placeholder="Teacher name">
 <textarea id="tIntro" rows="2" placeholder="Teacher introduction"></textarea>
@@ -110,7 +145,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <img id="tPhotoPreview" style="display:none;max-width:220px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="saveTeacher()">Add Teacher</button>
 <div class="err" id="tErr"></div><div id="tList"></div></div>
-<div class="card"><h2>Home Videos &amp; Live Class</h2>
+<div class="card" id="homeVideosCard"><h2>Home Videos &amp; Live Class</h2>
 <p class="hint">Promo videos on the app Home screen. Give a direct https MP4 link or upload a video file (max 60MB).</p>
 <label>Our Services - video URL <input id="hvServices" placeholder="https://...mp4"></label>
 <label>or upload <input id="hvServicesFile" type="file" accept="video/mp4,video/webm"></label>
@@ -157,7 +192,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <input id="studentSearch" placeholder="Search name, phone, Gmail, board roll" oninput="renderUsers()">
 <select id="studentSemester" onchange="renderUsers()"><option value="">All Semesters</option><option value="1">Semester 1</option><option value="2">Semester 2</option><option value="3">Semester 3</option><option value="4">Semester 4</option><option value="5">Semester 5</option><option value="6">Semester 6</option><option value="7">Semester 7</option><option value="8">Semester 8</option></select>
 <div class="tabs" id="tabs"></div><div id="studentCount" class="hint"></div><div id="users">Loading...</div></div>
-<div class="card"><h2>Add New Lesson (Auto Update in App)</h2>
+<div class="card" id="lessonCard"><h2>Add New Lesson (Auto Update in App)</h2>
 <p class="hint">New lesson appears in students' app automatically - no app update or reinstall needed.</p>
 <select id="lCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <select id="lChapter" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
@@ -168,7 +203,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Or note PDF</label><input id="lPdf" type="file" accept="application/pdf">
 <button class="big" onclick="addLesson()">Add Lesson</button>
 <div class="err" id="lErr"></div><div id="lList"></div></div>
-<div class="card"><h2>Super Suggestions</h2>
+<div class="card" id="suggestionsCard"><h2>Super Suggestions</h2>
 <p class="hint">Exam-er age suggestion PDF upload koro. Logged-in students will see it in the app under 3-bar menu &gt; Super Suggestions automatically - no app update needed.</p>
 <input id="sgTitle" placeholder="Suggestion title, e.g. RAC Final Suggestion">
 <input id="sgSubject" placeholder="Subject / Exam, e.g. RAC - Final Exam">
@@ -176,7 +211,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Suggestion PDF</label><input id="sgPdf" type="file" accept="application/pdf">
 <button class="big" onclick="addSuggestion()">Add Super Suggestion</button>
 <div class="err" id="sgErr"></div><div id="sgList"></div></div>
-<div class="card"><h2>Add New Class Video (Teacher)</h2>
+<div class="card" id="classVideoCard"><h2>Add New Class Video (Teacher)</h2>
 <select id="vCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <input id="vTitle" placeholder="Class title, e.g. Live Class 1 - Vapour Compression">
 <input id="vChapter" type="number" min="1" max="100" value="1" placeholder="Chapter number (video will show under this chapter)">
@@ -250,6 +285,7 @@ setInterval(()=>{if(tok&&Date.now()-lastActive>IDLE_MS)logout('Session expired. 
 if(tok&&(!lastActive||Date.now()-lastActive>IDLE_MS)){tok='';sessionStorage.removeItem('adminTok');sessionStorage.removeItem('adminLastActive');}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function goAdminSection(id){const e=$(id);if(!e)return;e.scrollIntoView({behavior:'smooth',block:'start'});e.classList.remove('cardflash');void e.offsetWidth;e.classList.add('cardflash');setTimeout(()=>e.classList.remove('cardflash'),1700);}
 async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-Type':'application/json',
   ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
   const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok&&!window.__adminAutoRefresh)touch(); return j;}
