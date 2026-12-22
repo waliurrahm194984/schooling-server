@@ -48,12 +48,14 @@ function enrollment(u,courseId){
 }
 function syncLegacy(u){ const e=enrollment(u,'rac');
   u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
+const cleanSemester=v=>{const n=parseInt(v,10);return n>=1&&n<=8?n:null;};
+const cleanCategory=v=>['english','semester','general'].includes(String(v||'').toLowerCase())?String(v).toLowerCase():null;
 function normalizeDb(){
 if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
 if(!Array.isArray(db.courses)) db.courses=[];
 if(!db.courses.find(c=>c.id==='rac'))
   db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
-    price:100,oldPrice:260,bkash:'',nagad:'',createdAt:new Date().toISOString()});
+    price:100,oldPrice:260,semester:3,category:'semester',bkash:'',nagad:'',createdAt:new Date().toISOString()});
 if(!Array.isArray(db.videos)) db.videos=[];
 if(!Array.isArray(db.lessons)) db.lessons=[];
 if(!Array.isArray(db.suggestions)) db.suggestions=[];
@@ -76,8 +78,9 @@ if(!db.home) db.home={};
 db.home={servicesVideoUrl:'',accountVideoUrl:'',buyVideoUrl:'',servicesVideoFile:'',accountVideoFile:'',buyVideoFile:'',
  liveClass:{title:'Live Class',time:'Time will be announced soon',link:'',note:'Live class link and time will appear here.'},...db.home};
 if(!db.home.liveClass) db.home.liveClass={title:'Live Class',time:'',link:'',note:''};
+if(!db.home.liveClasses||typeof db.home.liveClasses!=='object') db.home.liveClasses={};
 const RAC_DESC='Video classes and notes for Refrigeration and Air Conditioning (RAC), Chapters 1 to 6. Every topic is explained with an animation video following the book figure, with a 10-mark answer note. Chapters 7 to 10 are coming soon.';
-db.courses.forEach(c=>{if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
+db.courses.forEach(c=>{c.category=cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general'));c.semester=c.category==='semester'?(cleanSemester(c.semester)||(c.id==='rac'?3:null)):null;if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
 if(!Array.isArray(db.products)) db.products=[
  {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
@@ -526,7 +529,7 @@ const activeCourses=()=>db.courses.filter(c=>!c.deletedAt);
 const activeProducts=()=>(db.products||[]).filter(pr=>!pr.deletedAt);
 const activeCourse=id=>db.courses.find(c=>c.id===id&&!c.deletedAt);
 const pubCourse = (c,u) => ({id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
-  bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
+  semester:(cleanCategory(c.category)==='english'||cleanCategory(c.category)==='general')?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null)),category:cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general')),segment:(cleanCategory(c.category)==='english'?'english':((cleanSemester(c.semester)||(c.id==='rac'?3:null))||'')),bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
   enrollment:u?pubEnrollments(u)[c.id]:undefined,
   buyers:Object.values(db.users).filter(x=>enrollment(x,c.id).status==='approved').length,
   proofPending:Object.values(db.users).filter(x=>['proof_pending','code_pending'].includes(enrollment(x,c.id).status)).length});
@@ -846,7 +849,7 @@ const server = http.createServer(async (req,res)=>{
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const hv=k=>db.home[k+'VideoFile']?('/api/promo-file/'+k):(db.home[k+'VideoUrl']||'');
       return send(res,200,{teachers:db.teachers,
-        home:{servicesVideo:hv('services'),buyVideo:hv('buy'),liveClass:db.home.liveClass},
+        home:{servicesVideo:hv('services'),buyVideo:hv('buy'),liveClass:db.home.liveClass,liveClasses:db.home.liveClasses||{}},
         courses:activeCourses().map(c=>pubCourse(c,me)),products:activeProducts().map(pubProduct),user:pubUser(me),
         settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}}); }
     if (p.startsWith('/api/promo-file/')){
@@ -922,7 +925,7 @@ const server = http.createServer(async (req,res)=>{
           const es=users.map(u=>enrollment(u,c.id));
           const approved=es.filter(e=>e.status==='approved').length;
           const pending=es.filter(e=>['proof_pending','code_pending'].includes(e.status)).length;
-          return {id:c.id,name:c.name,price:c.price||0,oldPrice:c.oldPrice||null,deleted:!!c.deletedAt,
+          return {id:c.id,name:c.name,price:c.price||0,oldPrice:c.oldPrice||null,semester:c.semester||null,category:c.category||'general',deleted:!!c.deletedAt,
             buyers:approved,pending,estimatedTaka:approved*(c.price||0),pendingTaka:pending*(c.price||0)};});
         const buyers=new Set(),approvedStudents=new Set();
         let approvedEnrollments=0,pendingEnrollments=0;
@@ -1028,13 +1031,23 @@ const server = http.createServer(async (req,res)=>{
         if(cover&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cover)) return send(res,400,{error:'Please upload a valid cover image.'});
         if(cover.length>2500000) return send(res,400,{error:'Cover image is too large.'});
         const price=Math.max(0,parseInt(b.price)||0);
+        let semester=b.semester===undefined?undefined:cleanSemester(b.semester);
+        let category=b.category===undefined?undefined:cleanCategory(b.category);
+        if(b.segment!==undefined){ const seg=String(b.segment||'').toLowerCase();
+          if(seg==='english'){category='english';semester=null;}
+          else if(seg===''){category='general';semester=null;}
+          else if(cleanSemester(seg)){category='semester';semester=cleanSemester(seg);}
+          else return send(res,400,{error:'Segment must be Semester 1-8 or English.'}); }
+        if(category==='english'||category==='general') semester=null;
+        if(category==='semester'&&!semester&&b.semester!==undefined) return send(res,400,{error:'Semester must be between 1 and 8.'});
+        if(b.semester!==undefined&&b.semester!==''&&b.semester!==null&&!semester&&category!=='english'&&category!=='general') return send(res,400,{error:'Semester must be between 1 and 8.'});
         const oldPrice=b.oldPrice?Math.max(0,parseInt(b.oldPrice)||0):null;
         if(!name) return send(res,400,{error:'Enter the course name.'});
         if(b.id){ const c=db.courses.find(x=>x.id===b.id);
           if(!c) return send(res,404,{error:'Course not found.'});
-          Object.assign(c,{updatedAt:new Date().toISOString(),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
+          Object.assign(c,{updatedAt:new Date().toISOString(),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
           save(); return send(res,200,{course:pubCourse(c)}); }
-        const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),price,oldPrice,
+        const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),price,oldPrice,semester:semester||null,category:category||(semester?'semester':'general'),
           bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
           createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
         db.courses.push(c); save();
@@ -1244,6 +1257,14 @@ const server = http.createServer(async (req,res)=>{
           time:String(b.liveClass.time||'').slice(0,160),link:lcLink,
           note:String(b.liveClass.note||'').slice(0,1000)};}
         save(); return send(res,200,{home:db.home}); }
+      if (p==='/api/admin/segment-live' && req.method==='POST'){
+        const b=await body(req); const seg=String(b.segment||'').toLowerCase();
+        if(seg!=='english'&&!cleanSemester(seg)) return send(res,400,{error:'Choose Semester 1-8 or English.'});
+        const link=String(b.link||'').trim().slice(0,500);
+        if(link&&!/^https:\/\//.test(link)) return send(res,400,{error:'Live class link must start with https://'});
+        if(!db.home.liveClasses)db.home.liveClasses={};
+        db.home.liveClasses[seg]={title:String(b.title||'Live Class').slice(0,160),time:String(b.time||'').slice(0,160),link,note:String(b.note||'').slice(0,1000),updatedAt:new Date().toISOString()};
+        save(); return send(res,200,{liveClass:db.home.liveClasses[seg],liveClasses:db.home.liveClasses}); }
       if (p==='/api/admin/videos' && req.method==='GET')
         return send(res,200,{videos:db.videos});
       if (p==='/api/admin/videos' && req.method==='POST'){
