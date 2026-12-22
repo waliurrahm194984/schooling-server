@@ -179,6 +179,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="card"><h2>Add New Class Video (Teacher)</h2>
 <select id="vCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <input id="vTitle" placeholder="Class title, e.g. Live Class 1 - Vapour Compression">
+<input id="vChapter" type="number" min="1" max="100" value="1" placeholder="Chapter number (video will show under this chapter)">
 <input id="vUrl" placeholder="Video URL (https://...) - leave empty if uploading a file">
 <input id="vFile" type="file" accept="video/mp4,video/webm">
 <button class="big" onclick="addVideo()">Add Video</button>
@@ -223,7 +224,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="ghost" onclick="loadUsers();loadCodes();">Refresh Pending Approval</button>
 <div id="pendingApprovals">Loading...</div></div>
 <div class="card" id="codeGenCard"><h2>Activation Code Generator</h2>
-<p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats and works for one account only. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
+<p class="hint">Enter the student name, choose the course, and generate a unique code to give the student. A code never repeats, works for one account only, and <b>only in the course you choose here</b> - it will not work in any other course. After the student enters the code it stays <b>Pending Approval</b> until you approve below.</p>
 <input id="gName" placeholder="Student name">
 <select id="gCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <input id="gPrefix" placeholder="Prefix, e.g. RAC">
@@ -272,7 +273,7 @@ function courseInSegment(c,seg){seg=seg||adminSegment;if(seg==='all')return true
 function segmentCourses(){return allCourses.filter(c=>courseInSegment(c));}
 function openAdminSegment(seg){adminSegment=String(seg);selectedAdminCourse='';document.querySelectorAll('#segmentTabs .tab').forEach(b=>b.classList.toggle('active',b.dataset.seg===adminSegment));renderSegmentView();renderCourseList();renderUsers();renderVideos();renderLessons();$('segmentCard').scrollIntoView({behavior:'smooth',block:'start'});}
 function renderSegmentView(){const el=$('segmentView');if(!el)return;const cs=segmentCourses(),ids=cs.map(c=>c.id);
- const content=[...(allLessons||[]).filter(l=>ids.includes(l.courseId||'rac')).map(l=>({t:l.title,k:'Lesson · Chapter '+l.chapter,c:l.courseId||'rac'})),...(allVideos||[]).filter(v=>ids.includes(v.courseId||'rac')).map(v=>({t:v.title,k:'Class Video',c:v.courseId||'rac'}))];
+ const content=[...(allLessons||[]).filter(l=>ids.includes(l.courseId||'rac')).map(l=>({t:l.title,k:'Lesson · Chapter '+l.chapter,c:l.courseId||'rac'})),...(allVideos||[]).filter(v=>ids.includes(v.courseId||'rac')).map(v=>({t:v.title,k:'Class Video · Chapter '+(v.chapter||1),c:v.courseId||'rac'}))];
  const studs=allUsers.filter(u=>ids.some(id=>{const e=(u.enrollments||{})[id];return e&&['approved','proof_pending','code_pending'].includes(e.status);})||(adminSegment!=='all'&&adminSegment!=='english'&&String((u.profile||{}).semester||'').replace(/\D/g,'')===adminSegment));
  if(adminSegment==='all'){el.innerHTML='<p class="hint">Showing all courses, content and students. Tap Semester 1-8 or English to open that segment page.</p>';return;}
  const live=segmentLiveClasses[adminSegment]||{};
@@ -293,13 +294,15 @@ function renderSegmentView(){const el=$('segmentView');if(!el)return;const cs=se
  +'<h4>All Students in '+segLabel(adminSegment)+'</h4>'+(studs.length?studs.map(u=>'<p><button class="ghost" onclick="openStudentDetail(\''+esc(u.email)+'\')"><b>'+esc((u.profile||{}).name||u.email)+'</b></button>'+approvedBadge(u)+' · '+esc(u.email)+' · '+esc((u.profile||{}).phone||'')+'</p>').join(''):'<p>No student in this segment yet.</p>')
  +'<div class="err" id="segErr"></div>';}
 function openAdminCourse(id){selectedAdminCourse=id;renderSegmentView();const e=$('adminCoursePage');if(e)e.scrollIntoView({behavior:'smooth',block:'start'});}
-async function addSegmentCourse(){try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({name:$('segCourseName').value.trim(),isFree:($('segAddAccess')&&$('segAddAccess').value==='free'),price:+$('segCoursePrice').value||0,oldPrice:+$('segCourseOld').value||null,chapters:+$('segCourseChapters').value||null,description:$('segCourseDesc').value.trim(),segment:adminSegment,department:($('segDepartment')?$('segDepartment').value:''),bkash:$('segCourseBkash').value.trim(),nagad:$('segCourseNagad').value.trim(),cover:segCoverData})});segCoverData='';await loadCourses();}catch(e){alert(e.message);}}
+let courseLaunching=false;
+function launchReqId(key){if(!window['_req_'+key])window['_req_'+key]='req-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);return window['_req_'+key];}
+async function addSegmentCourse(){if(courseLaunching)return;courseLaunching=true;try{const j=await api('/api/admin/courses',{method:'POST',body:JSON.stringify({clientRequestId:launchReqId('seg'),name:$('segCourseName').value.trim(),isFree:($('segAddAccess')&&$('segAddAccess').value==='free'),price:+$('segCoursePrice').value||0,oldPrice:+$('segCourseOld').value||null,chapters:+$('segCourseChapters').value||null,description:$('segCourseDesc').value.trim(),segment:adminSegment,department:($('segDepartment')?$('segDepartment').value:''),bkash:$('segCourseBkash').value.trim(),nagad:$('segCourseNagad').value.trim(),cover:segCoverData})});segCoverData='';window['_req_seg']='';await loadCourses();if(j.duplicate)alert(j.message||'Course already launched - duplicate was not created.');}catch(e){alert(e.message);}finally{courseLaunching=false;}}
 function segCoverPick(input){if(input.files[0])readCover(input.files[0],d=>{segCoverData=d;const i=document.getElementById('segCoverPreview');if(i){i.src=d;i.style.display='block';}});}
 async function saveSegmentCourseEdit(){const sel=allCourses.find(c=>c.id===selectedAdminCourse);if(!sel)return;
  try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:sel.id,name:$('segEditName').value.trim()||sel.name,isFree:($('segEditAccess')||{}).value==='free',price:+$('segEditPrice').value||0,oldPrice:+$('segEditOld').value||null,chapters:+$('segEditChapters').value||null,description:$('segEditDesc').value.trim(),segment:adminSegment,department:sel.department||'',bkash:$('segEditBkash').value.trim(),nagad:$('segEditNagad').value.trim()})});
  await loadCourses();alert('Course saved. Students will see it automatically in the app.');}catch(e){alert(e.message);}}
 async function addSegmentVideo(){const sel=selectedAdminCourse;if(!sel)return alert('Tap a course first.');
- try{const payload={title:$('segTitle').value.trim(),url:$('segUrl').value.trim(),courseId:sel};const f=$('segFile').files[0];
+ try{const payload={title:$('segTitle').value.trim(),url:$('segUrl').value.trim(),courseId:sel,chapter:parseInt($('segChapter').value)||1};const f=$('segFile').files[0];
  if(f){if(f.size>60*1024*1024)throw new Error('Video over 60MB, use URL.');payload.fileData=await readFile(f);payload.fileName=f.name;}
  await api('/api/admin/videos',{method:'POST',body:JSON.stringify(payload)});await loadVideos();}catch(e){alert(e.message);}}
 async function addSegmentLesson(){const sel=selectedAdminCourse;if(!sel)return alert('Tap a course first.');
@@ -485,13 +488,13 @@ async function changeCover(id,input){if(!input.files[0])return;const c=allCourse
  readCover(input.files[0],async d=>{try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify(
   {id:c.id,name:c.name,isFree:!!c.isFree,price:c.price,oldPrice:c.oldPrice,segment:c.category==='english'?'english':(c.semester||''),bkash:c.bkash||'',nagad:c.nagad||'',cover:d})});
   $('cErr').textContent='Cover updated.';loadCourses();}catch(e){$('cErr').textContent=e.message;}});}
-async function addCourse(){try{$('cErr').textContent='';
-  await api('/api/admin/courses',{method:'POST',body:JSON.stringify({
+async function addCourse(){if(courseLaunching)return;courseLaunching=true;try{$('cErr').textContent='';
+  const j=await api('/api/admin/courses',{method:'POST',body:JSON.stringify({clientRequestId:launchReqId('main'),
     name:$('cName').value.trim(),isFree:$('cAddAccess').value==='free',price:+$('cPrice').value||0,
     oldPrice:+$('cOldPrice').value||null,chapters:+$('cChapters').value||null,department:$('cDepartment').value,segment:$('cSemester').value,bkash:$('cBkash').value.trim(),nagad:$('cNagad').value.trim(),description:$('cDesc').value.trim(),cover:newCoverData})});
   $('cDesc').value='';$('cName').value='';$('cPrice').value='';$('cOldPrice').value='';$('cChapters').value='';$('cSemester').value='';$('cBkash').value='';$('cNagad').value='';$('cCover').value='';newCoverData='';$('cCoverPreview').style.display='none';
-  setAccessType('cAdd','buy');$('cErr').textContent='Course added.';loadCourses();
- }catch(e){$('cErr').textContent=e.message;}}
+  setAccessType('cAdd','buy');window['_req_main']='';$('cErr').textContent=j.duplicate?(j.message||'Course already launched - duplicate was not created.'):'Course added.';loadCourses();
+ }catch(e){$('cErr').textContent=e.message;}finally{courseLaunching=false;}}
 function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  if(confirm('Delete "'+c.name+'" from the app?\n\nStudents will no longer see, buy or open it. Buyers: '+(c.buyers||0)+', proof pending: '+(c.proofPending||0)+'.\nEnrollments, payment proofs and lessons stay safe in admin. You can Restore it later.'))delCourse(id);}
 async function delCourse(id){try{await api('/api/admin/courses/delete',{method:'POST',
@@ -522,6 +525,14 @@ function profilePct(u){if(u.profile&&typeof u.profile.profileCompletion==='numbe
 function profileBar(u){const pct=profilePct(u);const col=pct===100?'#1a7f37':'#d32f2f';return `<div style="margin:8px 0"><b style="color:${col}">Profile ${pct}% complete</b>${pct===100?' <span style="color:#1a7f37;font-weight:900">✓ Complete</span>':''}<div style="height:12px;background:#e3e8ec;border-radius:99px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${pct}%;background:${col};border-radius:99px"></div></div></div>`;}
 function semOf(u){const m=String((u.profile||{}).semester||'').match(/[1-8]/);return m?m[0]:'';}
 function toggleStudent(id){const el=document.getElementById(id);if(el)el.classList.toggle('open');}
+function deviceHtml(u){const id=u.deviceUnlocked?(u.lastDeviceId||u.deviceId):u.deviceId;
+  const nm=u.deviceUnlocked?(u.lastDeviceName||u.deviceName):u.deviceName;
+  return (u.deviceUnlocked?'🔓 <b>Unlocked</b> - next login auto-locks to that phone':(u.deviceId?'🔒 <b>Locked</b> to 1 phone':'Not bound yet'))
+   +'<br>📱 <b>'+esc(nm||'Device name will show after next login')+'</b>'
+   +(id?'<br><small style="word-break:break-all">Device Code: '+esc(id)+'</small>':'');}
+function deviceBtns(u){return u.deviceUnlocked
+  ?`<button class="ok" onclick="if(confirm('Lock device to the latest phone now? (New phone login already auto-locks.)'))act('${u.email}','lockDevice')">🔒 Lock Device</button>`
+  :`<button class="ghost" onclick="if(confirm('Unlock device? Student can login from a new phone once - that login auto-locks to the new phone.'))act('${u.email}','unlockDevice')">🔓 Unlock Device</button>`;}
 function approvedBadge(u){return Object.values(u.enrollments||{}).some(e=>e.status==='approved')?' <span class="approvedbadge">✓ Approved</span>':'';}
 function openStudentList(){adminSegment='all';selectedAdminCourse='';curFilter='all';document.querySelectorAll('#segmentTabs .tab[data-seg]').forEach(b=>b.classList.toggle('active',b.dataset.seg==='all'));if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderSegmentView();renderCourseList();renderTabs();renderUsers();renderVideos();renderLessons();$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}
 function openStudentDetail(email){curFilter='all';if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderTabs();renderUsers();const card=document.querySelector('.studentcard[data-email="'+CSS.escape(email)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');card.scrollIntoView({behavior:'smooth',block:'start'});}else{$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}}
@@ -539,7 +550,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
   $('users').innerHTML=users.map((u,idx)=>{const p=u.profile||{};const did='student-'+idx+'-'+String(u.email).replace(/[^a-z0-9]/gi,'');
    const bought=Object.values(u.enrollments||{}).some(e=>e.status==='approved');
    return `<div class="studentcard" data-email="${esc(u.email)}">
-   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
+   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
    <div>${phoneLinks(p.phone)}</div>
    <div class="studentdetails" id="${did}">
    ${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
@@ -554,7 +565,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
    <div><span class="lbl">Institute</span><b>${esc(p.institute||'—')}</b></div>
    <div><span class="lbl">Account opened</span><b>${new Date(u.createdAt).toLocaleString()}</b></div>
    <div><span class="lbl">Last login</span><b>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</b></div>
-   <div><span class="lbl">Device ID</span><b><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small></b></div>
+   <div><span class="lbl">Device</span><b>${deviceHtml(u)}</b></div>
    </div>
    ${profileBar(u)}<h4>Courses Status</h4>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}
    ${courseList.map(c=>{const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
@@ -565,7 +576,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}
    <div>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`:`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
-   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button></div>
+   ${deviceBtns(u)}</div>
    </div></div>`;}).join('');}
 
 function pendingEntries(){const rows=[];
@@ -595,7 +606,7 @@ function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
    <span class="lbl">Parents Name</span><br>${esc(p.parentsName||'—')}<br>
    <span class="lbl">Parents Number</span><br>${phoneLinks(p.parentsNumber)}</td>
    <td>${new Date(u.createdAt).toLocaleString()}<br>
-   <span class="lbl">Device ID</span><br><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small><br>
+   <span class="lbl">Device</span><br>${deviceHtml(u)}<br>
    <span class="lbl">Last login</span><br>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</td>
    <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${items.map(({c,e,at})=>{
      return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
@@ -607,11 +618,12 @@ function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
    <td>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`
               :`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
-   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button>
+   ${deviceBtns(u)}
    </td></tr>`;}).join('')+'</table></div>';}
 function openPendingApprovals(){renderPendingApprovals();$('pendingCard').scrollIntoView({behavior:'smooth',block:'start'});loadUsers();loadCodes();}
 async function loadUsers(silent){try{const j=await api('/api/admin/users');
-  allUsers=j.users||[]; if(j.courses)allCourses=j.courses;
+  {const seen={};allUsers=[];(j.users||[]).forEach(u=>{const k=String(u.email||'').trim().toLowerCase();
+    if(!k||seen[k])return;seen[k]=1;allUsers.push(u);});} if(j.courses)allCourses=j.courses;
   renderTabs();renderUsers();renderPendingApprovals();
  }catch(e){if(!silent)$('users').textContent=e.message;}}
 async function viewProof(email,courseId,btn){
@@ -636,20 +648,22 @@ async function loadCodes(silent){try{const j=await api('/api/admin/codes');
     <td>${c.status==='unused'?`<button class="bad" onclick="if(confirm('Delete this unused code?'))delCode('${esc(c.code)}')">Delete</button>`:''}</td></tr>`).join('')+'</table>'
    :'<p>No codes generated yet.</p>';renderPendingApprovals();
  }catch(e){if(!silent)$('gErr').textContent=e.message;}}
-async function genCode(){try{$('gErr').textContent='';
+let genBusy=false;
+async function genCode(){if(genBusy)return;genBusy=true;try{$('gErr').textContent='';
   const j=await api('/api/admin/codes',{method:'POST',body:JSON.stringify({
     studentName:$('gName').value.trim(),courseId:$('gCourse').value||'rac',
     prefix:$('gPrefix').value.trim(),suffix:$('gSuffix').value.trim()})});
-  $('gResult').innerHTML=`<p>Code for <b>${esc(j.code.studentName)}</b>:<br>
+  const gc=allCourses.find(c=>c.id===j.code.courseId);
+  $('gResult').innerHTML=`<p>Code for <b>${esc(j.code.studentName)}</b> · Course: <b>${esc(gc?gc.name:j.code.courseId)}</b> (only this course):<br>
    <span style="font-size:22px;font-weight:800;letter-spacing:1px">${esc(j.code.code)}</span>
    <button class="ghost" onclick="navigator.clipboard&&navigator.clipboard.writeText('${esc(j.code.code)}')">Copy</button></p>`;
   $('gName').value='';loadCodes();
- }catch(e){$('gErr').textContent=e.message;}}
+ }catch(e){$('gErr').textContent=e.message;}finally{genBusy=false;}}
 async function delCode(code){await api('/api/admin/codes/delete',{method:'POST',
   body:JSON.stringify({code})});loadCodes();}
 function renderVideos(){const ids=segmentCourses().map(c=>c.id);const videos=allVideos.filter(v=>adminSegment==='all'||ids.includes(v.courseId||'rac'));
   $('vList').innerHTML=videos.length?'<h3>Added class videos ('+segLabel(adminSegment)+')</h3>'+videos.map(v=>
-   `<p><b>${esc(v.title)}</b> <small>${esc((allCourses.find(c=>c.id===(v.courseId||'rac'))||{}).name||v.courseId||'rac')} · ${new Date(v.createdAt).toLocaleString()}</small>
+   `<p><b>${esc(v.title)}</b> <small>Chapter ${v.chapter||1} · ${esc((allCourses.find(c=>c.id===(v.courseId||'rac'))||{}).name||v.courseId||'rac')} · ${new Date(v.createdAt).toLocaleString()}</small>
     <button class="bad" onclick="delVideo('${v.id}')">Delete</button></p>`).join('')
    :'<p>No class video in this segment yet.</p>';renderSegmentView();}
 async function loadVideos(){const {videos}=await api('/api/admin/videos');allVideos=videos||[];renderVideos();}
@@ -659,14 +673,14 @@ function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();
   r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);});}
 async function addVideo(){try{$('vErr').textContent='Uploading...';
   const f=$('vFile').files[0];
-  const payload={title:$('vTitle').value.trim(),url:$('vUrl').value.trim(),courseId:$('vCourse').value||'rac'};
+  const payload={title:$('vTitle').value.trim(),url:$('vUrl').value.trim(),courseId:$('vCourse').value||'rac',chapter:parseInt($('vChapter').value)||1};
   if(f){ if(f.size>60*1024*1024) throw new Error('Video is over 60MB, please use a URL.');
     payload.fileData=await readFile(f); payload.fileName=f.name; }
   await api('/api/admin/videos',{method:'POST',body:JSON.stringify(payload)});
   $('vErr').textContent='Video added.';$('vTitle').value='';$('vUrl').value='';$('vFile').value='';
   loadVideos();}catch(e){$('vErr').textContent=e.message;}}
 
-for(let i=1;i<=10;i++){const o=document.createElement('option');o.value=i;o.textContent='Chapter '+i;$('lChapter').appendChild(o);}
+for(let i=1;i<=100;i++){const o=document.createElement('option');o.value=i;o.textContent='Chapter '+i;$('lChapter').appendChild(o);}
 function renderLessons(){const ids=segmentCourses().map(c=>c.id);const lessons=allLessons.filter(l=>adminSegment==='all'||ids.includes(l.courseId||'rac'));
  $('lList').innerHTML=lessons.length?'<h3>Added lessons ('+segLabel(adminSegment)+')</h3>'+lessons.map(l=>
   `<p><b>${esc(l.title)}</b> <small>Chapter ${l.chapter} · ${esc((allCourses.find(c=>c.id===(l.courseId||'rac'))||{}).name||l.courseId||'rac')}</small>

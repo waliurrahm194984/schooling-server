@@ -92,7 +92,24 @@ if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'TEACHER'};
 if(!db.appControl||typeof db.appControl!=='object') db.appControl={};
 db.appControl={maintenance:false,maintenanceMessage:'Schooling is under maintenance. Please try again later.',slowMode:false,slowDelayMs:2000,updatedAt:null,...db.appControl};
 db.appControl.slowDelayMs=Math.min(5000,Math.max(500,parseInt(db.appControl.slowDelayMs)||2000));
-db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; });
+db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; v.chapter=Math.min(100,Math.max(1,parseInt(v.chapter)||1)); });
+{ // One Gmail = one student: merge any duplicate keys (case/space) so the
+  // same student never appears twice (unverified + verified) or counts twice.
+  const merged={};
+  Object.entries(db.users||{}).forEach(([k,u])=>{ if(!u||typeof u!=='object')return;
+    const em=String(u.email||k||'').trim().toLowerCase(); if(!em)return; u.email=em;
+    const prev=merged[em];
+    if(!prev){merged[em]=u;return;}
+    const keep=(prev.verified!==false)?prev:u, other=keep===prev?u:prev;
+    keep.verified=(prev.verified!==false||u.verified!==false);
+    keep.enrollments=keep.enrollments||{};
+    Object.entries(other.enrollments||{}).forEach(([cid,e])=>{
+      const cur=keep.enrollments[cid];
+      if(!cur||(cur.status!=='approved'&&e.status==='approved'))keep.enrollments[cid]=e;});
+    keep.profile={...(other.profile||{}),...(keep.profile||{})};
+    if(!keep.deviceId)keep.deviceId=other.deviceId||null;
+    merged[em]=keep; });
+  db.users=merged; }
 Object.values(db.users||{}).forEach(u=>{ enrollment(u,'rac'); syncLegacy(u); });
 }
 function writeLocalCache(snapshot){
@@ -527,6 +544,8 @@ function defaultCover(c){const svg=`<svg xmlns='http://www.w3.org/2000/svg' widt
 const DEVICE_MSG='This account is already active on another device. Please contact admin.';
 const cleanDeviceId = v => { const x=String(v||'').trim();
   return /^[A-Za-z0-9-]{8,80}$/.test(x)?x:null; };
+const cleanDeviceName = v => String(v||'').replace(/[<>"']/g,'').trim().slice(0,80);
+const reqDeviceName=(b,req)=>cleanDeviceName((b&&b.deviceName)||req.headers['x-device-name']);
 const pubEnrollments = u => { const out={};
   db.courses.forEach(c=>{ const e=enrollment(u,c.id);
     out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}; });
@@ -538,7 +557,7 @@ const hasCourseAccess=(u,cid)=>{const c=activeCourse(cid);return !!c&&(!!c.isFre
 const coverUrl=c=>c.cover&&String(c.cover).startsWith('data:image/')?('/api/course-cover?id='+encodeURIComponent(c.id)+'&v='+encodeURIComponent(c.updatedAt||c.createdAt||'')):(c.cover||defaultCover(c));
 const pubCourse = (c,u,admin) => {const e=u?enrollment(u,c.id):null;const out={id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',isFree:!!c.isFree,accessType:c.isFree?'free':'buy',price:c.price,oldPrice:c.oldPrice||null,department:cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':''),
   semester:(cleanCategory(c.category)==='english'||cleanCategory(c.category)==='general')?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null)),category:cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general')),segment:(cleanCategory(c.category)==='english'?'english':((cleanSemester(c.semester)||(c.id==='rac'?3:null))||'')),bkash:c.bkash||db.settings.bkashNumber||'',nagad:c.nagad||db.settings.nagadNumber||'',cover:coverUrl(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
-  lessonCount:(db.lessons||[]).filter(l=>(l.courseId||'rac')===c.id).length,chapters:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),chapterCount:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),enrollment:e?{status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}:undefined};
+  lessonCount:(db.lessons||[]).filter(l=>(l.courseId||'rac')===c.id).length+(db.videos||[]).filter(v=>(v.courseId||'rac')===c.id).length,chapters:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),chapterCount:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),enrollment:e?{status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}:undefined};
   if(admin){out.ownBkash=c.bkash||'';out.ownNagad=c.nagad||'';out.buyers=0;out.proofPending=0;for(const x of Object.values(db.users)){const s=enrollment(x,c.id).status;if(s==='approved')out.buyers++;else if(s==='proof_pending'||s==='code_pending')out.proofPending++;}}
   return out;};
 const courseQuery=(list,url)=>{const q=String(url.searchParams.get('q')||'').trim().toLowerCase(),dept=cleanDepartment(url.searchParams.get('department')),sem=cleanSemester(url.searchParams.get('semester')),cat=cleanCategory(url.searchParams.get('category'));
@@ -554,7 +573,7 @@ const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.up
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
   blocked:!!u.blocked, verified:u.verified!==false, hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
   enrollments:pubEnrollments(u),
-  deviceId:u.deviceId||null, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null,
+  deviceId:u.deviceId||null, deviceName:u.deviceName||'', deviceUnlocked:!!u.deviceUnlocked, deviceLocked:!u.deviceUnlocked&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||'',
   profile:pubProfile(u)}; };
 
 
@@ -597,7 +616,7 @@ const server = http.createServer(async (req,res)=>{
 
     if (p==='/api/signup' && req.method==='POST'){
       if(!rateOk(req,'signup',10,3600e3)) return send(res,429,{error:'Too many sign-up attempts. Please try again later.'});
-      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId}=await body(req);
+      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId,deviceName}=await body(req);
       const em=String(email||'').trim().toLowerCase();
       const nm=String(name||'').trim().slice(0,80);
       const roll=String(boardRoll||'').trim().slice(0,40);
@@ -615,14 +634,14 @@ const server = http.createServer(async (req,res)=>{
       if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
       db.users[em]={email:em,passHash:hashPw(password),createdAt:new Date().toISOString(),
-        status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,lastDeviceId:dev,
+        status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,deviceName:reqDeviceName({deviceName},req),deviceUnlocked:false,lastDeviceId:dev,lastDeviceName:reqDeviceName({deviceName},req),
         lastLoginAt:new Date().toISOString(),
         profile:{name:nm,boardRoll:roll,phone:ph,institute:String(institute||'').trim().slice(0,120),semester:(cleanSemester(semester)?String(cleanSemester(semester)):''),parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
       logActivity('signup',em,nm+' created an account (unverified). Phone: '+ph); issueVerifyCode(db.users[em]); save(); notify('Schooling: new sign up', nm+' ('+em+', '+ph+') created an account, waiting email verification.');
       return send(res,200,{needVerification:true,email:em,user:pubUser(db.users[em]),message:'A 6-digit verification code was sent to your Gmail. Check inbox and Spam, then enter the code to activate your account.'});
     }
     if (p==='/api/verify-email' && req.method==='POST'){
-      const {email,code,deviceId}=await body(req);
+      const {email,code,deviceId,deviceName}=await body(req);
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       if(!u) return send(res,404,{error:'Account not found. Please create an account first.'});
       if(u.blocked) return send(res,401,{error:'Wrong password'});
@@ -634,8 +653,10 @@ const server = http.createServer(async (req,res)=>{
       if(h!==u.verifyCodeHash){save();return send(res,400,{error:'Wrong verification code, please check again.'});}
       u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
-      if(!u.deviceId&&dev)u.deviceId=dev;
-      u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;
+      const dname=reqDeviceName({deviceName},req);
+      if(dev&&(u.deviceUnlocked||!u.deviceId)){u.deviceId=dev;u.deviceUnlocked=false;if(dname)u.deviceName=dname;}
+      else if(dname&&dev===u.deviceId)u.deviceName=dname;
+      u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;if(dname)u.lastDeviceName=dname;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
       if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Teacher',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
       return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
@@ -680,7 +701,7 @@ const server = http.createServer(async (req,res)=>{
       return send(res,200,{ok:true,message:'Password changed. Please login with your new password.'});
     }
     if (p==='/api/login' && req.method==='POST'){
-      const {email,password,deviceId}=await body(req);
+      const {email,password,deviceId,deviceName}=await body(req);
       if(!rateOk(req,'login',30,15*60e3,String(email||'').toLowerCase().slice(0,80)))
         return send(res,429,{error:'Too many login attempts. Please wait and try again.'});
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
@@ -693,19 +714,26 @@ const server = http.createServer(async (req,res)=>{
       // One account = one device. Bound at signup/first login; admin can reset.
       if(u.verified===false) return send(res,403,{error:'Please verify your Gmail first. Enter the 6-digit code sent to your Gmail.',needVerification:true,email:em});
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
-      if(u.deviceId && dev!==u.deviceId){
+      // Admin Unlock = allow the NEXT login from a new phone; that login
+      // auto-binds (auto-lock) to the new phone, other phones then blocked.
+      if(!u.deviceUnlocked && u.deviceId && dev!==u.deviceId){
         notify('Schooling: account sharing blocked', em+' tried to login from another device.');
         return send(res,403,{error:DEVICE_MSG});
       }
-      if(!u.deviceId && dev) u.deviceId=dev;
-      u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=dev||u.deviceId||null; save();
+      const dname=reqDeviceName({deviceName},req);
+      if(dev&&(u.deviceUnlocked||!u.deviceId)){
+        const wasUnlocked=!!u.deviceUnlocked;
+        u.deviceId=dev; u.deviceUnlocked=false; if(dname)u.deviceName=dname;
+        if(wasUnlocked)logActivity('device',em,em+' logged in from a new device'+(dname?' ('+dname+')':'')+' - device auto-locked to this phone.');
+      } else if(dname&&dev===u.deviceId) u.deviceName=dname;
+      u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=dev||u.deviceId||null; if(dname)u.lastDeviceName=dname; save();
       return send(res,200,{token:sign({email:em,deviceId:u.deviceId}), user:pubUser(u)});
     }
     const auth = verify((req.headers.authorization||'').replace('Bearer ','') || url.searchParams.get('tok'));
     let me = auth && auth.email ? db.users[auth.email] : null;
     // Token from a device that is no longer the bound device is dead.
     let deviceMismatch=false;
-    if(me && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){ deviceMismatch=true; me=null; }
+    if(me && !me.deviceUnlocked && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){ deviceMismatch=true; me=null; }
     if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
       return send(res,403,{error:DEVICE_MSG});
     if (p==='/api/me'){ if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -794,6 +822,11 @@ const server = http.createServer(async (req,res)=>{
       if(!code) return send(res,400,{error:'Please enter your activation code'});
       const rec=db.activationCodes.find(c=>c.code===code);
       if(!rec) return send(res,404,{error:'Invalid activation code, please check again.'});
+      // Course-specific code: only works in the course it was generated for.
+      // Entered in another course it is rejected and NOT consumed.
+      if(b.courseId && String(b.courseId)!==String(rec.courseId)){
+        const right=db.courses.find(c=>c.id===rec.courseId);
+        return send(res,400,{error:'This code is only for '+(right?right.name:'another course')+'. Please enter it in that course.'});}
       // One code = one account only.
       if(rec.usedBy && rec.usedBy!==me.email)
         return send(res,409,{error:'This activation code has already been used by another account.'});
@@ -903,7 +936,7 @@ const server = http.createServer(async (req,res)=>{
       const cid=url.searchParams.get('courseId')||'rac';
       if(!hasCourseAccess(me,cid)) return send(res,403,{error:'Course is not unlocked yet.'});
       return send(res,200,{videos:db.videos.filter(v=>(v.courseId||'rac')===cid)
-        .map(v=>({id:v.id,title:v.title,courseId:v.courseId||'rac',url:v.url||('/api/video-file/'+v.id),createdAt:v.createdAt}))});
+        .map(v=>({id:v.id,title:v.title,chapter:+v.chapter||1,courseId:v.courseId||'rac',url:v.url||('/api/video-file/'+v.id),createdAt:v.createdAt}))});
     }
     if (p.startsWith('/api/video-file/')){
       const v=db.videos.find(x=>x.id===p.split('/').pop());
@@ -1092,8 +1125,19 @@ const server = http.createServer(async (req,res)=>{
           if(!c) return send(res,404,{error:'Course not found.'});
           Object.assign(c,{updatedAt:new Date().toISOString(),isFree:isFree===undefined?!!c.isFree:isFree,name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,department:department===undefined?(cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':'')):department,chapters:chapters===undefined?(c.chapters||(c.id==='rac'?10:null)):chapters,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
           save(); return send(res,200,{course:pubCourse(c,null,true)}); }
+        // Idempotent launch: double tap / retry never creates 2-3 copies.
+        const reqId=String(b.clientRequestId||'').slice(0,80);
+        if(reqId){const prev=db.courses.find(x=>x.clientRequestId===reqId);
+          if(prev) return send(res,200,{course:pubCourse(prev,null,true),duplicate:true});}
+        const segKey=(category||(semester?'semester':'general'))+':'+(semester||'');
+        const dup=db.courses.find(x=>!x.deletedAt
+          &&String(x.name||'').trim().toLowerCase()===name.trim().toLowerCase()
+          &&((x.category||'general')+':'+(x.semester||''))===segKey
+          &&(cleanDepartment(x.department)||'')===(department||''));
+        if(dup) return send(res,200,{course:pubCourse(dup,null,true),duplicate:true,
+          message:'This course is already launched in this segment - duplicate was not created.'});
         const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),isFree:!!isFree,price,oldPrice,semester:semester||null,category:category||(semester?'semester':'general'),
-          department:department||'',chapters:chapters||null,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
+          department:department||'',chapters:chapters||null,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',clientRequestId:reqId||null,
           createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
         db.courses.push(c); save();
         return send(res,200,{course:pubCourse(c,null,true)});
@@ -1134,7 +1178,11 @@ const server = http.createServer(async (req,res)=>{
         else if(action==='reject'){e.status='rejected';}
         else if(action==='block'){u.blocked=true;}
         else if(action==='unblock'){u.blocked=false;}
-        else if(action==='resetDevice'){u.deviceId=null;}
+        else if(action==='resetDevice'||action==='unlockDevice'){u.deviceUnlocked=true;
+          logActivity('device','admin','Device unlocked for '+email+' - next login from a new phone will auto-lock to that phone.');}
+        else if(action==='lockDevice'){ if(!u.lastDeviceId) return send(res,400,{error:'Student has not logged in from a new phone yet. Unlock first, let them login, then Lock.'});
+          u.deviceId=u.lastDeviceId; if(u.lastDeviceName)u.deviceName=u.lastDeviceName; u.deviceUnlocked=false;
+          logActivity('device','admin','Device locked for '+email+' to the latest phone.');}
         else return send(res,400,{error:'unknown action'});
         syncLegacy(u);
         save(); return send(res,200,{user:pubUser(u)});
@@ -1313,11 +1361,11 @@ const server = http.createServer(async (req,res)=>{
       if (p==='/api/admin/videos' && req.method==='GET')
         return send(res,200,{videos:db.videos});
       if (p==='/api/admin/videos' && req.method==='POST'){
-        const {title,url:vurl,fileData,fileName,courseId}=await body(req, 80*1024*1024);
+        const {title,url:vurl,fileData,fileName,courseId,chapter:vChapter}=await body(req, 80*1024*1024);
         if(!title) return send(res,400,{error:'Enter a title.'});
         const cid=courseId||'rac';
         if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
-        const v={id:crypto.randomBytes(6).toString('hex'),title:String(title).slice(0,200),courseId:cid,
+        const v={id:crypto.randomBytes(6).toString('hex'),title:String(title).slice(0,200),courseId:cid,chapter:Math.min(100,Math.max(1,parseInt(vChapter)||1)),
           createdAt:new Date().toISOString()};
         if(fileData){ const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(fileData);
           if(!m) return send(res,400,{error:'Please upload an MP4/WebM video.'});
@@ -1342,7 +1390,7 @@ const server = http.createServer(async (req,res)=>{
         const title=String(b.title||'').trim(); if(!title) return send(res,400,{error:'Enter a lesson title.'});
         const cid=b.courseId||'rac';
         if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
-        const chapter=Math.min(10,Math.max(1,parseInt(b.chapter)||1));
+        const chapter=Math.min(100,Math.max(1,parseInt(b.chapter)||1));
         const l={id:crypto.randomBytes(6).toString('hex'),title:title.slice(0,200),chapter,courseId:cid,
           noteFiles:[],createdAt:new Date().toISOString()};
         if(b.fileData){const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(b.fileData);
