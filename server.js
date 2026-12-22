@@ -684,9 +684,12 @@ const server = http.createServer(async (req,res)=>{
       if(!rateOk(req,'login',30,15*60e3,String(email||'').toLowerCase().slice(0,80)))
         return send(res,429,{error:'Too many login attempts. Please wait and try again.'});
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
-      // Blocked users also see "Wrong password"; the block is never revealed.
-      if(!u || u.blocked || !checkPw(password||'', u.passHash))
+      // Wrong password stays "Wrong password" even for blocked accounts;
+      // the blocked message is shown only after the correct password.
+      if(!u || !checkPw(password||'', u.passHash))
         return send(res,401,{error:'Wrong password'});
+      if(u.blocked)
+        return send(res,403,{error:'Your account is blocked. Contact Schooling Management: schoolingedu057@gmail.com'});
       // One account = one device. Bound at signup/first login; admin can reset.
       if(u.verified===false) return send(res,403,{error:'Please verify your Gmail first. Enter the 6-digit code sent to your Gmail.',needVerification:true,email:em});
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
