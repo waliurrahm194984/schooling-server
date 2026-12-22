@@ -28,11 +28,3 @@ services:
         sync: false
       - key: BREVO_API_KEY
         sync: false
-      # AI Teacher chat (Gemini). Without GEMINI_API_KEY students get a
-      # fallback message and the teacher answers in Help. See AI-TEACHER-SETUP.md
-      - key: GEMINI_API_KEY
-        sync: false
-      - key: GEMINI_MODEL
-        sync: false
-      - key: AI_DAILY_LIMIT
-        sync: false

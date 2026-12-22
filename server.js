@@ -4,10 +4,7 @@
 //      local DATA_DIR is ephemeral on Render free and data is lost on deploy),
 //      SUPABASE_BUCKET (default schooling-files),
 //      MAILJET_API_KEY, MAILJET_SECRET_KEY, MAILJET_SENDER,
-//      BREVO_API_KEY, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR,
-//      GEMINI_API_KEY (AI Teacher chat; without it students get a fallback
-//      message and the teacher answers in Help), GEMINI_MODEL (optional,
-//      default gemini-2.5-flash), AI_DAILY_LIMIT (optional, default 30)
+//      BREVO_API_KEY, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR
 const http = require('http'), fs = require('fs'), path = require('path'),
       crypto = require('crypto'), net = require('net'), tls = require('tls');
 
@@ -62,7 +59,6 @@ if(!Array.isArray(db.lessons)) db.lessons=[];
 if(!Array.isArray(db.suggestions)) db.suggestions=[];
 if(!Array.isArray(db.activationCodes)) db.activationCodes=[];
 if(!Array.isArray(db.messages)) db.messages=[];
-if(!Array.isArray(db.aiChats)) db.aiChats=[]; // AI Teacher history (durable with db)
 if(!Array.isArray(db.activity)) db.activity=[];
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
@@ -420,62 +416,6 @@ const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.created
   profile:pubProfile(u)}; };
 
 
-// ---- AI Teacher (Gemini) ----
-// Separate from teacher Help chat. One question is solved within at most
-// 3 AI replies: reply 1-2 may ask ONE short clarifying question if the
-// question is unclear, reply 3 is always the final solve. History lives in
-// db.aiChats, so it is durable with the rest of the state (Supabase).
-const AI_TOPICS=['RAC','Mechanical','Math','Physics','Chemistry','English','Other'];
-const AI_FALLBACK='দুঃখিত, AI Teacher এখন উত্তর দিতে পারছে না। তোমার প্রশ্নটা সেভ হয়ে গেছে — Teacher Help চ্যাটে প্রশ্নটা লিখে দাও, Waliur Sir নিজে উত্তর দেবেন।';
-function aiDayKey(){ try{ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka'}).format(new Date()); }
-  catch(e){ return new Date().toISOString().slice(0,10); } }
-const pubAiMsg=m=>({id:m.id,from:m.from,text:m.text||'',topic:m.topic||'',questionId:m.questionId||'',
-  replyNo:m.replyNo||null,fallback:!!m.fallback,at:m.at});
-function aiStateFor(email){
-  const mine=db.aiChats.filter(m=>m.email===email);
-  const lastQ=[...mine].reverse().find(m=>m.questionId);
-  if(!lastQ) return {questionId:null,aiReplies:0,solved:true,topic:''};
-  const q=mine.filter(m=>m.questionId===lastQ.questionId);
-  const ai=q.filter(m=>m.from==='ai'&&!m.fallback);
-  const solved=q.some(m=>m.solved)||ai.length>=3;
-  return {questionId:lastQ.questionId,aiReplies:ai.length,solved,
-    topic:(q.find(m=>m.topic)||{}).topic||''};
-}
-async function askGemini(topic, history, replyNo){
-  const key=(process.env.GEMINI_API_KEY||'').trim();
-  if(!key) throw new Error('GEMINI_API_KEY not set');
-  const model=(process.env.GEMINI_MODEL||'gemini-2.5-flash').trim();
-  const base=(process.env.GEMINI_API_BASE||'https://generativelanguage.googleapis.com').replace(/\/+$/,'');
-  const finalTurn=replyNo>=3;
-  const system=[
-    'তুমি Schooling অ্যাপের AI Teacher। ছাত্র Diploma পর্যায়ের।',
-    'সবসময় সহজ, পরিষ্কার বাংলায় উত্তর দাও (ছাত্র English-এ লিখলে English-এ উত্তর দাও)। কঠিন শব্দ এড়িয়ে চলো, দরকার হলে English term পাশে রাখো।',
-    'Topic: '+(topic||'General')+'। Topic অনুযায়ী smart করে বুঝাও: প্রথমে এক লাইনে মূল ধারণা, তারপর ধাপে ধাপে (step by step) ব্যাখ্যা, একটা ছোট উদাহরণ, পরীক্ষায় লেখার মতো মূল পয়েন্ট, শেষে "মনে রাখো:" দিয়ে এক লাইন।',
-    'অঙ্ক হলে প্রতিটি ধাপ, সূত্র আর প্রতিটি symbol-এর মানে দেখাও। উত্তর বেশি লম্বা করো না।',
-    finalTurn
-      ? 'এটা এই প্রশ্নের শেষ (৩য়) reply। আর কোনো প্রশ্ন করবে না — যা তথ্য আছে তা দিয়েই এখনই পুরো সমাধান দাও।'
-      : 'এটা এই প্রশ্নের '+replyNo+' নম্বর reply (সর্বোচ্চ ৩টা)। প্রশ্ন পরিষ্কার হলে এখনই পুরো সমাধান দাও। শুধু প্রশ্নটা সত্যিই অস্পষ্ট হলে একটা মাত্র ছোট clarifying প্রশ্ন করো, তার বেশি নয়।',
-    'শুধু পড়াশোনার প্রশ্নের উত্তর দাও। Password, OTP, ব্যক্তিগত তথ্য চাইলে ভদ্রভাবে না বলো।',
-    'উত্তরের একদম শেষে আলাদা লাইনে শুধু এই marker-এর একটা দাও: পুরো সমাধান দিলে [[SOLVED]], clarifying প্রশ্ন করলে [[NEED_INFO]]।'
-  ].join('\n');
-  const contents=history.map(m=>({role:m.from==='ai'?'model':'user',parts:[{text:m.text}]}));
-  const r=await fetch(base+'/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
-    method:'POST',signal:AbortSignal.timeout(45000),
-    headers:{'Content-Type':'application/json','x-goog-api-key':key},
-    body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,
-      generationConfig:{temperature:0.4,maxOutputTokens:1600}})});
-  if(!r.ok) throw new Error('Gemini '+r.status+': '+(await r.text()).slice(0,300));
-  const j=await r.json();
-  const cand=(j.candidates||[])[0]||{};
-  let text=((cand.content||{}).parts||[]).map(x=>x.text||'').join('').trim();
-  if(!text) throw new Error('Gemini empty reply');
-  let solved=!text.includes('[[NEED_INFO]]');
-  text=text.replace(/\[\[(SOLVED|NEED_INFO)\]\]/g,'').trim();
-  if(finalTurn) solved=true;
-  if(!text) throw new Error('Gemini empty reply');
-  return {text:text.slice(0,6000),solved};
-}
-
 const pubMsg = m => ({id:m.id,from:m.from,type:m.type||'text',text:m.text||'',
   image:m.image||null,voiceId:m.voiceFile?m.id:null,at:m.at});
 const server = http.createServer(async (req,res)=>{
@@ -738,63 +678,6 @@ const server = http.createServer(async (req,res)=>{
       return fs.createReadStream(fp).pipe(res);
     }
 
-    // ---- AI Teacher chat (separate from teacher Help) ----
-    if (p==='/api/ai-teacher' && req.method==='GET'){
-      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      const mine=db.aiChats.filter(m=>m.email===me.email).slice(-200);
-      return send(res,200,{messages:mine.map(pubAiMsg),state:aiStateFor(me.email),
-        topics:AI_TOPICS,aiReady:!!(process.env.GEMINI_API_KEY||'').trim()});
-    }
-    if (p==='/api/ai-teacher' && req.method==='POST'){
-      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      const b=await body(req, 64*1024);
-      const text=String(b.text||'').trim().slice(0,2000);
-      if(!text) return send(res,400,{error:'Please write your question.'});
-      const topic=AI_TOPICS.includes(b.topic)?b.topic:'Other';
-      const mine=db.aiChats.filter(m=>m.email===me.email);
-      // Rate limit: daily cap + short gap between questions.
-      const dailyLimit=Math.min(200,Math.max(1,parseInt(process.env.AI_DAILY_LIMIT)||30));
-      const today=mine.filter(m=>m.from==='student'&&m.dayKey===aiDayKey()).length;
-      if(today>=dailyLimit) return send(res,429,{error:'আজকের AI Teacher প্রশ্নের limit শেষ। কাল আবার চেষ্টা করো, অথবা Teacher Help চ্যাটে প্রশ্ন করো।'});
-      const lastStudent=[...mine].reverse().find(m=>m.from==='student');
-      if(lastStudent&&Date.now()-new Date(lastStudent.at).getTime()<4000)
-        return send(res,429,{error:'একটু অপেক্ষা করে আবার পাঠাও।'});
-      // Question tracking: a solved/finished question (or explicit new
-      // question) starts fresh; otherwise this continues the same question
-      // and the AI reply count keeps rising toward the max of 3.
-      let st=aiStateFor(me.email);
-      const isNew=!!b.newQuestion||!st.questionId||st.solved;
-      const questionId=isNew?crypto.randomBytes(6).toString('hex'):st.questionId;
-      const replyNo=isNew?1:Math.min(3,st.aiReplies+1);
-      const qTopic=isNew?topic:(st.topic||topic);
-      const studentMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'student',
-        text,topic:qTopic,questionId,dayKey:aiDayKey(),at:new Date().toISOString()};
-      db.aiChats.push(studentMsg);
-      const history=db.aiChats.filter(m=>m.email===me.email&&m.questionId===questionId&&!m.fallback)
-        .slice(-12).map(m=>({from:m.from,text:m.text}));
-      let aiMsg;
-      try{
-        const ans=await askGemini(qTopic,history,replyNo);
-        aiMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'ai',
-          text:ans.text,topic:qTopic,questionId,replyNo,solved:ans.solved||replyNo>=3,
-          at:new Date().toISOString()};
-      }catch(e){
-        console.log('AI Teacher failed:',e.message);
-        aiMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'ai',
-          text:AI_FALLBACK,topic:qTopic,questionId,replyNo:null,fallback:true,solved:true,
-          at:new Date().toISOString()};
-        logActivity('ai-teacher',me.email,((me.profile||{}).name||me.email)+' asked AI Teacher ('+qTopic+') but AI could not answer: '+text.slice(0,200));
-      }
-      db.aiChats.push(aiMsg);
-      // Keep history bounded per student; newest 400 messages stay.
-      const allMine=db.aiChats.filter(m=>m.email===me.email);
-      if(allMine.length>400){
-        const drop=new Set(allMine.slice(0,allMine.length-400).map(m=>m.id));
-        db.aiChats=db.aiChats.filter(m=>!drop.has(m.id));
-      }
-      save(); await flushSave(); // history durable before we answer
-      return send(res,200,{ok:true,message:pubAiMsg(aiMsg),state:aiStateFor(me.email)});
-    }
     if (p==='/api/home' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const hv=k=>db.home[k+'VideoFile']?('/api/promo-file/'+k):(db.home[k+'VideoUrl']||'');
@@ -1078,28 +961,6 @@ const server = http.createServer(async (req,res)=>{
         return send(res,200,{ok:true,message:pubMsg(m)});
       }
 
-      if (p==='/api/admin/ai-teacher' && req.method==='GET'){
-        const byEmail={};
-        db.aiChats.forEach(m=>{ if(!byEmail[m.email])byEmail[m.email]=[]; byEmail[m.email].push(m); });
-        const threads=Object.keys(byEmail).map(email=>{
-          const msgs=byEmail[email], last=msgs[msgs.length-1], u=db.users[email]||{};
-          const pr=u.profile||{};
-          return {email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||'',
-            lastMessage:last.text,lastAt:last.at,lastFrom:last.from,
-            questions:new Set(msgs.map(m=>m.questionId).filter(Boolean)).size,
-            fallbacks:msgs.filter(m=>m.fallback).length,total:msgs.length};
-        }).sort((a,b)=>b.lastAt.localeCompare(a.lastAt));
-        return send(res,200,{threads,aiReady:!!(process.env.GEMINI_API_KEY||'').trim(),
-          totalStudents:threads.length,totalMessages:threads.reduce((n,t)=>n+t.total,0)});
-      }
-      if (p==='/api/admin/ai-teacher/thread' && req.method==='GET'){
-        const email=String(url.searchParams.get('email')||'').trim().toLowerCase();
-        const u=db.users[email];
-        if(!u) return send(res,404,{error:'Student not found.'});
-        const pr=u.profile||{};
-        return send(res,200,{student:{email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||''},
-          messages:db.aiChats.filter(m=>m.email===email).slice(-400).map(pubAiMsg)});
-      }
       if (p==='/api/admin/products' && req.method==='GET')
         return send(res,200,{products:db.products.map(pubProduct),orders:db.productOrders});
       if (p==='/api/admin/products' && req.method==='POST'){
