@@ -302,7 +302,7 @@ async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
 function show(){loadSummary();loadNotices();loadAppControl();loadSpecialAccounts();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
-async function loadSummary(){try{const j=await api('/api/admin/summary'),s=j.summary;
+async function loadSummary(silent){try{const j=await api('/api/admin/summary'),s=j.summary;
  const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
  $('summaryBox').innerHTML=`<div class="sumgrid">
  ${box(s.totalAccounts,'Total Accounts')}${box(s.verified,'Verified')}${box(s.unverified,'Not Verified',1)}
@@ -507,7 +507,7 @@ async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  const v=k=>document.getElementById(k+'-'+id).value.trim();
  try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,accessType:(document.getElementById('cEdit-'+id+'Access')||{}).value||'buy',isFree:(document.getElementById('cEdit-'+id+'Access')||{}).value==='free',comingSoon:(document.getElementById('cEdit-'+id+'Access')||{}).value==='coming',price:+v('cprice')||0,
   oldPrice:+v('coldp')||null,chapters:+v('cchapters')||null,department:v('cdept'),segment:v('csem'),bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
-  $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
+  $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();loadSummary();}catch(e){$('cErr').textContent=e.message;}}
 function dhakaDateKey(d){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}}
 async function loadActivity(silent){try{const j=await api('/api/admin/activity');
   const list=j.activity||[];
@@ -593,7 +593,7 @@ document.addEventListener('change',e=>{if(e.target.id==='cCover'&&e.target.files
  readCover(e.target.files[0],d=>{newCoverData=d;$('cCoverPreview').src=d;$('cCoverPreview').style.display='block';});});
 async function changeCover(id,input){if(!input.files[0])return;const c=allCourses.find(x=>x.id===id);if(!c)return;
  readCover(input.files[0],async d=>{try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify(
-  {id:c.id,name:c.name,accessType:courseAccess(c),isFree:!!c.isFree,comingSoon:courseAccess(c)==='coming',price:c.price,oldPrice:c.oldPrice,segment:c.category==='english'?'english':(c.semester||''),bkash:c.bkash||'',nagad:c.nagad||'',cover:d})});
+  {id:c.id,name:c.name,accessType:courseAccess(c),isFree:!!c.isFree,comingSoon:courseAccess(c)==='coming',price:c.price,oldPrice:c.oldPrice,chapters:c.chapters||null,department:c.department||'',description:c.description||'',segment:c.category==='english'?'english':(c.semester||''),bkash:c.ownBkash||'',nagad:c.ownNagad||'',cover:d})});
   $('cErr').textContent='Cover updated.';loadCourses();}catch(e){$('cErr').textContent=e.message;}});}
 async function addCourse(){if(courseLaunching)return;courseLaunching=true;try{$('cErr').textContent='';
   const j=await api('/api/admin/courses',{method:'POST',body:JSON.stringify({clientRequestId:launchReqId('main'),
@@ -605,9 +605,9 @@ async function addCourse(){if(courseLaunching)return;courseLaunching=true;try{$(
 function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  if(confirm('Delete "'+c.name+'" from the app?\n\nStudents will no longer see, buy or open it. Buyers: '+(c.buyers||0)+', proof pending: '+(c.proofPending||0)+'.\nEnrollments, payment proofs and lessons stay safe in admin. You can Restore it later.'))delCourse(id);}
 async function delCourse(id){try{await api('/api/admin/courses/delete',{method:'POST',
-  body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
+  body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';loadCourses();loadUsers();loadSummary();}catch(e){alert(e.message);}}
 async function restoreCourse(id){try{await api('/api/admin/courses/restore',{method:'POST',
-  body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
+  body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();loadSummary();}catch(e){alert(e.message);}}
 async function confirmPermanentDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  if(!confirm('PERMANENT DELETE "'+c.name+'"?\n\nThis removes the course, ALL its lessons and class videos, buyer enrollments ('+(c.buyers||0)+' buyer(s), '+(c.proofPending||0)+' proof pending), payment proofs and activation codes FOREVER. Course Taka Hisab will also lose this course.\n\nThis CANNOT be undone and Restore will NOT bring it back.'))return;
  const typed=prompt('Strong confirm: type DELETE to permanently delete "'+c.name+'".');
@@ -624,8 +624,15 @@ function catOf(u){ if(u.blocked)return'blocked';
   if(es.some(e=>e.status==='approved')||u.status==='approved')return'approved';
   if(u.status==='proof_pending'||u.status==='code_pending')return'proofPending';
   return'notBought'; }
+function hasStatus(u,st){return Object.values(u.enrollments||{}).some(e=>e.status===st)||u.status===st;}
+function inFilter(u,k){if(k==='all')return true;if(k==='blocked')return !!u.blocked;
+  if(k==='courseBuy')return isCourseBuyer(u);
+  if(k==='approved')return hasStatus(u,'approved');
+  if(k==='proofPending')return hasStatus(u,'proof_pending')||hasStatus(u,'code_pending');
+  if(k==='notBought')return !u.blocked&&!hasStatus(u,'approved')&&!hasStatus(u,'proof_pending')&&!hasStatus(u,'code_pending');
+  return catOf(u)===k;}
 function countsOf(){const c={all:allUsers.length,notBought:0,courseBuy:0,proofPending:0,approved:0,blocked:0};
-  allUsers.forEach(u=>{const k=catOf(u);if(c[k]!=null)c[k]++;if(isCourseBuyer(u))c.courseBuy++;});return c;}
+  allUsers.forEach(u=>{['notBought','courseBuy','proofPending','approved','blocked'].forEach(k=>{if(inFilter(u,k))c[k]++;});});return c;}
 function renderTabs(){const c=countsOf();
   $('tabs').innerHTML=FILTERS.map(([k,label])=>
    `<button class="tab ${curFilter===k?'active':''}" onclick="setFilter('${k}')">${label} (${c[k]})</button>`).join('');}
@@ -641,8 +648,8 @@ function profilePct(u){if(u.profile&&typeof u.profile.profileCompletion==='numbe
 function profileBar(u){const pct=profilePct(u);const col=pct===100?'#1a7f37':'#d32f2f';return `<div style="margin:8px 0"><b style="color:${col}">Profile ${pct}% complete</b>${pct===100?' <span style="color:#1a7f37;font-weight:900">✓ Complete</span>':''}<div style="height:12px;background:#e3e8ec;border-radius:99px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${pct}%;background:${col};border-radius:99px"></div></div></div>`;}
 function semOf(u){const m=String((u.profile||{}).semester||'').match(/[1-8]/);return m?m[0]:'';}
 function toggleStudent(id){const el=document.getElementById(id);if(el)el.classList.toggle('open');}
-function deviceHtml(u){const id=u.deviceUnlocked?(u.lastDeviceId||u.deviceId):u.deviceId;
-  const nm=u.deviceUnlocked?(u.lastDeviceName||u.deviceName):u.deviceName;
+function deviceHtml(u){const id=u.deviceUnlocked?(u.lastDeviceId||u.deviceId):(u.deviceId||u.lastDeviceId);
+  const nm=u.deviceUnlocked?(u.lastDeviceName||u.deviceName):(u.deviceName||u.lastDeviceName);
   return (u.deviceUnlocked?'🔓 <b>Unlocked</b> - next login auto-locks to that phone':(u.deviceId?'🔒 <b>Locked</b> to 1 phone':'Not bound yet'))
    +'<br>📱 <b>'+esc(nm||'Device name will show after next login')+'</b>'
    +(id?'<br><small style="word-break:break-all">Device Code: '+esc(id)+'</small>':'');}
@@ -662,7 +669,7 @@ function renderUsers(){
   const semF=$('studentSemester')?$('studentSemester').value:'';
   if(semF)base=base.filter(u=>semOf(u)===semF);
   if(q)base=base.filter(u=>{const p=u.profile||{};return [p.name,p.phone,p.parentsName,p.parentsNumber,p.boardRoll,u.email,buyerCourses(u).map(x=>x.c.name).join(' ')].join(' ').toLowerCase().includes(q);});
-  let users=curFilter==='all'?base:curFilter==='courseBuy'?base.filter(isCourseBuyer):base.filter(u=>catOf(u)===curFilter);
+  let users=base.filter(u=>inFilter(u,curFilter));
   if(curFilter==='courseBuy')users=users.slice().sort((a,b)=>Math.max(...buyerCourses(b).map(x=>new Date(x.e.approvedAt||0).getTime()))-Math.max(...buyerCourses(a).map(x=>new Date(x.e.approvedAt||0).getTime())));
   if($('studentCount'))$('studentCount').textContent=users.length+' student(s) shown · '+allUsers.length+' total account(s)';
   if(!allUsers.length){$('users').innerHTML='No one has signed up yet.';return;}
@@ -673,7 +680,7 @@ function renderUsers(){
    const buys=buyerCourses(u);
    const buyLine=curFilter==='courseBuy'&&buys.length?`<div style="margin:6px 0;padding:8px 10px;background:#e8f7ee;border:1px solid #1a7f37;border-radius:10px">🛒 <b>Course Buy:</b><br>${buys.map(({c,e})=>`<b>${esc(c.name)}</b> · ${c.isFree||e.paidAmount===0?'Free / Approved':'Paid ৳'+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0))+' / Approved'}${e.approvedAt?' · '+new Date(e.approvedAt).toLocaleString():''}`).join('<br>')}</div>`:'';
    return `<div class="studentcard" data-email="${esc(u.email)}">
-   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''}${u.specialAccount?'<span class="approvedbadge" style="background:#7a5c00">⭐ Special</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
+   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''}${u.specialAccount?'<span class="approvedbadge" style="background:#7a5c00">⭐ Special</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')}${(u.deviceUnlocked?(u.lastDeviceName||u.deviceName):(u.deviceName||u.lastDeviceName))?' · 📱 '+esc(u.deviceUnlocked?(u.lastDeviceName||u.deviceName):(u.deviceName||u.lastDeviceName)):''} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
    ${buyLine}
    <div>${phoneLinks(p.phone)}</div>
    <div class="studentdetails" id="${did}">
@@ -712,7 +719,7 @@ function pendingEntries(){const rows=[];
   return rows.sort((a,b)=>new Date(b.at||0)-new Date(a.at||0));}
 function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
   const rows=pendingEntries();
-  const label=rows.length?'('+rows.length+')':'';
+  const label=rows.length?'('+new Set(rows.map(r=>r.u.email)).size+')':'';
   if($('pendingNavCount'))$('pendingNavCount').textContent=label;
   if($('pendingTabCount'))$('pendingTabCount').textContent=label;
   if(!rows.length){el.innerHTML='<p>No pending approval. Code ba payment proof dile ekhane asbe.</p>';return;}
@@ -749,10 +756,12 @@ async function loadUsers(silent){try{const j=await api('/api/admin/users');
   {const seen={};allUsers=[];(j.users||[]).forEach(u=>{const k=String(u.email||'').trim().toLowerCase();
     if(!k||seen[k])return;seen[k]=1;allUsers.push(u);});} if(j.courses)allCourses=j.courses;
   renderTabs();renderUsers();renderPendingApprovals();
+  if(j.courses&&!document.querySelector('[id^="cEditBox-"][style*="block"]'))renderCourseList();
  }catch(e){if(!silent)$('users').textContent=e.message;}}
 async function viewProof(email,courseId,btn){
   const r=await fetch('/api/admin/proof?email='+encodeURIComponent(email)+'&courseId='+encodeURIComponent(courseId||'rac'),
     {headers:{Authorization:'Bearer '+tok}});
+  if(!r.ok){alert('Proof could not load. Please try again.');return;}
   const b=await r.blob(); const img=document.createElement('img');
   img.className='proof'; img.src=URL.createObjectURL(b);
   btn.replaceWith(img);}
@@ -980,7 +989,7 @@ async function autoRefreshAdmin(){
   const openEmails=[...document.querySelectorAll('.studentcard')].filter(c=>c.querySelector('.studentdetails.open')).map(c=>c.dataset.email);
   const activeId=document.activeElement&&document.activeElement.id;
   try{
-    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true)]);
+    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true),loadSummary(true)]);
     if(helpEmail&&$('helpThread').style.display==='block')await openHelpThread(helpEmail,true);
   }catch(e){}
   openEmails.forEach(em=>{const card=document.querySelector('.studentcard[data-email="'+CSS.escape(em)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');}});

@@ -278,7 +278,7 @@ async function initStorage(){
 const ADMIN_PASSWORD_ENV = process.env.ADMIN_PASSWORD || '';
 // Fallback admin credential: salted scrypt hash only (env ADMIN_PASSWORD overrides).
 const EMBEDDED_ADMIN_HASH = '36502df26657eb37efb26295415eaf4d:9afaa614f73466f5e5abbb6396083cf75f67a956df9812b5bb19e1428f45b36f0cc60bba19d6c3c6b58a081a65ae76f505c44e0fba5fa2882b8233045c6c6f8c';
-const SECRET = process.env.TOKEN_SECRET || crypto.createHash('sha256').update('rac:'+(ADMIN_PASSWORD_ENV||EMBEDDED_ADMIN_HASH)).digest('hex');
+const SECRET = process.env.TOKEN_SECRET || (SB_KEY?crypto.createHash('sha256').update('schooling-token:'+SB_KEY).digest('hex'):crypto.randomBytes(32).toString('hex')); // never derive from source/password
 function checkAdminPassword(pw){ pw=String(pw||''); if(!pw||pw.length>128) return false;
   if(ADMIN_PASSWORD_ENV){ const a=Buffer.from(pw),b=Buffer.from(ADMIN_PASSWORD_ENV);
     return a.length===b.length&&crypto.timingSafeEqual(a,b); }
@@ -308,7 +308,7 @@ function checkPw(pw,stored){ pw=String(pw||''); if(!pw||pw.length>128) return fa
 // ---- email notify: SMTP if configured, else log + queue file ----
 function notify(subject, text){
   const line = `[${new Date().toISOString()}] ${subject} :: ${text}\n`;
-  fs.appendFileSync(path.join(DATA_DIR,'mail-queue.log'), line);
+  try{ fs.appendFileSync(path.join(DATA_DIR,'mail-queue.log'), line); }catch(e){ console.log('notify log failed',e.message); }
   console.log('NOTIFY:', subject, '-', text);
   if (!hasMailProvider() || !ADMIN_EMAIL) return;
   sendMailTo(ADMIN_EMAIL, subject, text).catch(e=>console.log('notify mail failed:', e.message));
@@ -452,7 +452,7 @@ function send(res, code, obj){ const b=JSON.stringify(obj);
 // In-memory rate limiter (single Render instance). Keyed by IP + bucket.
 const rateBuckets=new Map();
 function clientIp(req){
-  const xff=String((req.headers&&req.headers['x-forwarded-for'])||'').split(',')[0].trim();
+  const xffParts=String((req.headers&&req.headers['x-forwarded-for'])||'').split(',').map(x=>x.trim()).filter(Boolean); const xff=xffParts.length?xffParts[xffParts.length-1]:''; // proxy-appended last hop, not spoofable first
   return xff||(req.socket&&req.socket.remoteAddress)||'unknown';
 }
 function rateOk(req,bucket,limit,windowMs,extra){
@@ -594,7 +594,7 @@ const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.up
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
   blocked:!!u.blocked, verified:u.verified!==false, specialAccount:isSpecialAccount(u), hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
   enrollments:pubEnrollments(u),
-  deviceId:u.deviceId||null, deviceName:u.deviceName||'', deviceUnlocked:!!u.deviceUnlocked, deviceLocked:!u.deviceUnlocked&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||'',
+  deviceId:u.deviceId||null, deviceName:u.deviceName||u.lastDeviceName||'', deviceUnlocked:!!u.deviceUnlocked, deviceLocked:!u.deviceUnlocked&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||u.deviceName||'',
   profile:pubProfile(u)}; };
 
 
@@ -675,10 +675,11 @@ const server = http.createServer(async (req,res)=>{
       u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
       const dname=reqDeviceName({deviceName},req);
-      if(dev&&(u.deviceUnlocked||!u.deviceId)){u.deviceId=dev;u.deviceUnlocked=false;if(dname)u.deviceName=dname;}
+      if(dev&&(u.deviceUnlocked||!u.deviceId)){u.deviceId=dev;u.deviceUnlocked=false;u.deviceName=dname||'';}
       else if(dname&&dev===u.deviceId)u.deviceName=dname;
       u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;if(dname)u.lastDeviceName=dname;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
+      if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
       if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Teacher',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
       return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
@@ -744,10 +745,13 @@ const server = http.createServer(async (req,res)=>{
       const dname=reqDeviceName({deviceName},req);
       if(dev&&(u.deviceUnlocked||!u.deviceId)){
         const wasUnlocked=!!u.deviceUnlocked;
-        u.deviceId=dev; u.deviceUnlocked=false; if(dname)u.deviceName=dname;
+        u.deviceId=dev; u.deviceUnlocked=false; u.deviceName=dname||'';
         if(wasUnlocked)logActivity('device',em,em+' logged in from a new device'+(dname?' ('+dname+')':'')+' - device auto-locked to this phone.');
       } else if(dname&&dev===u.deviceId) u.deviceName=dname;
       u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=dev||u.deviceId||null; if(dname)u.lastDeviceName=dname; save();
+      // First login device name must be permanent in admin: wait for the
+      // durable (Supabase) write before replying when a name was captured.
+      if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
       return send(res,200,{token:sign({email:em,deviceId:u.deviceId}), user:pubUser(u)});
     }
     const auth = verify((req.headers.authorization||'').replace('Bearer ','') || url.searchParams.get('tok'));
@@ -757,6 +761,19 @@ const server = http.createServer(async (req,res)=>{
     if(me && !me.deviceUnlocked && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){ deviceMismatch=true; me=null; }
     if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
       return send(res,403,{error:DEVICE_MSG});
+    // Device name must show in admin even if the student logged in before
+    // device-name existed: app sends X-Device-Name on every API call, so
+    // capture it on any authenticated request from the bound phone.
+    if(me && !me.blocked && p.startsWith('/api/') && !p.startsWith('/api/admin/')){
+      const hn=cleanDeviceName(req.headers['x-device-name']);
+      const hd=cleanDeviceId(req.headers['x-device-id']);
+      if(hn && hd && me.deviceId && hd===me.deviceId && !me.deviceUnlocked){
+        if(me.deviceName!==hn || me.lastDeviceName!==hn){
+          me.deviceName=hn; me.lastDeviceName=hn; me.lastDeviceId=hd;
+          save();
+        }
+      }
+    }
     if (p==='/api/me'){ if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       return send(res,200,{user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))}); }
     if (p==='/api/courses' && req.method==='GET'){
@@ -1029,7 +1046,7 @@ const server = http.createServer(async (req,res)=>{
           if(['proof_pending','code_pending'].includes(s))pendingEnrollments++;});});
         const orders=db.productOrders||[];
         const courseTaka=courseRows.reduce((a,c)=>a+c.estimatedTaka,0);
-        const productTaka=orders.filter(o=>afterReset(o.at)).reduce((a,o)=>a+(o.price||0),0);
+        const productTaka=orders.filter(o=>afterReset(o.at)&&!['proof_pending','rejected','pending'].includes(o.status)).reduce((a,o)=>a+(o.price||0),0);
         return send(res,200,{summary:{
           totalAccounts:users.length,
           verified:users.filter(u=>u.verified!==false).length,
@@ -1188,7 +1205,7 @@ const server = http.createServer(async (req,res)=>{
         if(!name) return send(res,400,{error:'Enter the course name.'});
         if(b.id){ const c=db.courses.find(x=>x.id===b.id);
           if(!c) return send(res,404,{error:'Course not found.'});
-          Object.assign(c,{updatedAt:new Date().toISOString(),comingSoon:comingSoon===undefined?!!c.comingSoon:comingSoon,isFree:(comingSoon===undefined?!!c.comingSoon:comingSoon)?false:(isFree===undefined?!!c.isFree:isFree),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,department:department===undefined?(cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':'')):department,chapters:chapters===undefined?(c.chapters||(c.id==='rac'?10:null)):chapters,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
+          Object.assign(c,{updatedAt:new Date().toISOString(),comingSoon:comingSoon===undefined?!!c.comingSoon:comingSoon,isFree:(comingSoon===undefined?!!c.comingSoon:comingSoon)?false:(isFree===undefined?!!c.isFree:isFree),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price:b.price===undefined?(c.price||0):price,oldPrice:b.oldPrice===undefined?(c.oldPrice||null):oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,department:department===undefined?(cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':'')):department,chapters:chapters===undefined?(c.chapters||(c.id==='rac'?10:null)):chapters,bkash:b.bkash===undefined?(c.bkash||''):String(b.bkash||'').slice(0,60),nagad:b.nagad===undefined?(c.nagad||''):String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
           save(); return send(res,200,{course:pubCourse(c,null,true)}); }
         // Idempotent launch: double tap / retry never creates 2-3 copies.
         const reqId=String(b.clientRequestId||'').slice(0,80);
@@ -1259,12 +1276,12 @@ const server = http.createServer(async (req,res)=>{
         return streamFile(req,res,fp,e.proofFile.endsWith('.png')?'image/png':e.proofFile.endsWith('.webp')?'image/webp':'image/jpeg','private, no-store');
       }
       if (p==='/api/admin/action' && req.method==='POST'){
-        const {email,action,courseId}=await body(req); const u=db.users[email];
+        const bAct=await body(req); const email=String(bAct.email||'').trim().toLowerCase(),action=bAct.action,courseId=bAct.courseId; const u=db.users[email];
         if(!u) return send(res,404,{error:'User not found'});
         const cid=courseId||'rac';
         if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
         const e=enrollment(u,cid);
-        if(action==='approve'){const course=db.courses.find(c=>c.id===cid);if(e.status!=='approved'||typeof e.paidAmount!=='number')e.paidAmount=course?(course.isFree?0:(course.price||0)):0;e.status='approved';e.approvedAt=e.approvedAt&&typeof e.paidAmount==='number'?e.approvedAt:new Date().toISOString();u.blocked=false;
+        if(action==='approve'){const course=db.courses.find(c=>c.id===cid);const wasApproved=e.status==='approved';if(typeof e.paidAmount!=='number')e.paidAmount=course?(course.isFree?0:(course.price||0)):0;e.status='approved';if(!wasApproved||!e.approvedAt)e.approvedAt=new Date().toISOString();
           db.activationCodes.forEach(c=>{if(c.usedBy===email&&c.courseId===cid){c.status='approved';c.approvedAt=e.approvedAt;}});}
         else if(action==='reject'){e.status='rejected';}
         else if(action==='block'){u.blocked=true;}
