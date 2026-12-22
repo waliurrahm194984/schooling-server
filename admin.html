@@ -589,6 +589,7 @@ function deviceHtml(u){const id=u.deviceUnlocked?(u.lastDeviceId||u.deviceId):u.
 function deviceBtns(u){return u.deviceUnlocked
   ?`<button class="ok" onclick="if(confirm('Lock device to the latest phone now? (New phone login already auto-locks.)'))act('${u.email}','lockDevice')">🔒 Lock Device</button>`
   :`<button class="ghost" onclick="if(confirm('Unlock device? Student can login from a new phone once - that login auto-locks to the new phone.'))act('${u.email}','unlockDevice')">🔓 Unlock Device</button>`;}
+function resetBtn(u){return `<button class="bad" style="background:#7a5c00" onclick="if(confirm('Reset this student?\n\nAll course access will be removed, pending proof/code will be cleared, and device will be unlocked for next login.\nAccount, profile and password will stay.'))act('${u.email}','resetStudent')">↺ Reset</button>`;}
 function approvedBadge(u){return Object.values(u.enrollments||{}).some(e=>e.status==='approved')?' <span class="approvedbadge">✓ Approved</span>':'';}
 function openStudentList(){adminSegment='all';selectedAdminCourse='';curFilter='all';document.querySelectorAll('#segmentTabs .tab[data-seg]').forEach(b=>b.classList.toggle('active',b.dataset.seg==='all'));if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderSegmentView();renderCourseList();renderTabs();renderUsers();renderVideos();renderLessons();$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}
 function openStudentDetail(email){adminSegment='all';selectedAdminCourse='';curFilter='all';document.querySelectorAll('#segmentTabs .tab[data-seg]').forEach(b=>b.classList.toggle('active',b.dataset.seg==='all'));if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderTabs();renderUsers();const card=document.querySelector('.studentcard[data-email="'+CSS.escape(email)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');card.scrollIntoView({behavior:'smooth',block:'start'});}else{$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}}
@@ -639,7 +640,7 @@ function renderUsers(){
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}
    <div>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`:`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
-   ${deviceBtns(u)}</div>
+   ${resetBtn(u)} ${deviceBtns(u)}</div>
    </div></div>`;}).join('');}
 
 function pendingEntries(){const rows=[];
@@ -681,7 +682,7 @@ function renderPendingApprovals(){const el=$('pendingApprovals');if(!el)return;
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
    <td>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`
               :`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
-   ${deviceBtns(u)}
+   ${resetBtn(u)} ${deviceBtns(u)}
    </td></tr>`;}).join('')+'</table></div>';}
 function openPendingApprovals(){renderPendingApprovals();$('pendingCard').scrollIntoView({behavior:'smooth',block:'start'});loadUsers();loadCodes();}
 async function loadUsers(silent){try{const j=await api('/api/admin/users');

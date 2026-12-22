@@ -1230,6 +1230,16 @@ const server = http.createServer(async (req,res)=>{
         else if(action==='reject'){e.status='rejected';}
         else if(action==='block'){u.blocked=true;}
         else if(action==='unblock'){u.blocked=false;}
+        else if(action==='resetStudent'){
+          // Reset for a misbehaving student: revoke ALL course access +
+          // clear pending proof/code, unlock device for next login.
+          // Account, profile, password and chat are kept.
+          Object.keys(u.enrollments||{}).forEach(k=>{u.enrollments[k]={status:'pending',proofFile:null,proofAt:null,approvedAt:null,paidAmount:null,activationCode:null,pendingAt:null};});
+          u.enrollments=u.enrollments||{}; u.enrollments.rac={status:'pending',proofFile:null,proofAt:null,approvedAt:null,paidAmount:null,activationCode:null,pendingAt:null};
+          db.activationCodes.forEach(c=>{if(c.usedBy===email){c.status='used';c.approvedAt=null;}});
+          u.deviceUnlocked=true;
+          logActivity('reset','admin','Student reset by admin: '+email+' - all course access and pending removed, device unlocked for next login.');
+        }
         else if(action==='resetDevice'||action==='unlockDevice'){u.deviceUnlocked=true;
           logActivity('device','admin','Device unlocked for '+email+' - next login from a new phone will auto-lock to that phone.');}
         else if(action==='lockDevice'){ if(!u.lastDeviceId) return send(res,400,{error:'Student has not logged in from a new phone yet. Unlock first, let them login, then Lock.'});
