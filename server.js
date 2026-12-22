@@ -92,6 +92,17 @@ if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'TEACHER'};
 if(!db.appControl||typeof db.appControl!=='object') db.appControl={};
 db.appControl={maintenance:false,maintenanceMessage:'Schooling is under maintenance. Please try again later.',slowMode:false,slowDelayMs:2000,updatedAt:null,...db.appControl};
 db.appControl.slowDelayMs=Math.min(5000,Math.max(500,parseInt(db.appControl.slowDelayMs)||2000));
+if(db.takaResetAt&&isNaN(Date.parse(db.takaResetAt)))db.takaResetAt=null;
+{ // Special Accounts (owner's group): emails added in admin get every
+  // course open + screenshot/record/share allowed in the app. Stored as a
+  // durable list so it survives deploys/app updates; may be added before
+  // that person creates their account.
+  const seen=new Set(), list=[];
+  (Array.isArray(db.specialAccounts)?db.specialAccounts:[]).forEach(x=>{
+    const em=String((x&&x.email)||x||'').trim().toLowerCase();
+    if(!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(em)||seen.has(em))return;
+    seen.add(em); list.push({email:em,addedAt:(x&&x.addedAt)||null}); });
+  db.specialAccounts=list; }
 db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; v.chapter=Math.min(100,Math.max(1,parseInt(v.chapter)||1)); });
 { // One Gmail = one student: merge any duplicate keys (case/space) so the
   // same student never appears twice (unverified + verified) or counts twice.
@@ -553,11 +564,12 @@ const pubEnrollments = u => { const out={};
 const activeCourses=()=>db.courses.filter(c=>!c.deletedAt);
 const activeProducts=()=>(db.products||[]).filter(pr=>!pr.deletedAt);
 const activeCourse=id=>db.courses.find(c=>c.id===id&&!c.deletedAt);
-const hasCourseAccess=(u,cid)=>{const c=activeCourse(cid);return !!c&&((!!c.isFree&&!c.comingSoon)||enrollment(u,cid).status==='approved');};
+const isSpecialAccount=u=>!!u&&(db.specialAccounts||[]).some(x=>x.email===String(u.email||'').trim().toLowerCase());
+const hasCourseAccess=(u,cid)=>{const c=activeCourse(cid);return !!c&&(isSpecialAccount(u)||(!!c.isFree&&!c.comingSoon)||enrollment(u,cid).status==='approved');};
 const coverUrl=c=>c.cover&&String(c.cover).startsWith('data:image/')?('/api/course-cover?id='+encodeURIComponent(c.id)+'&v='+encodeURIComponent(c.updatedAt||c.createdAt||'')):(c.cover||defaultCover(c));
 const pubCourse = (c,u,admin) => {const e=u?enrollment(u,c.id):null;const out={id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',isFree:!!c.isFree&&!c.comingSoon,isComingSoon:!!c.comingSoon,comingSoon:!!c.comingSoon,accessType:c.comingSoon?'coming':(c.isFree?'free':'buy'),price:c.price,oldPrice:c.oldPrice||null,department:cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':''),
   semester:(cleanCategory(c.category)==='english'||cleanCategory(c.category)==='general')?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null)),category:cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general')),segment:(cleanCategory(c.category)==='english'?'english':((cleanSemester(c.semester)||(c.id==='rac'?3:null))||'')),bkash:c.bkash||db.settings.bkashNumber||'',nagad:c.nagad||db.settings.nagadNumber||'',cover:coverUrl(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
-  lessonCount:(db.lessons||[]).filter(l=>(l.courseId||'rac')===c.id).length+(db.videos||[]).filter(v=>(v.courseId||'rac')===c.id).length,chapters:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),chapterCount:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),enrollment:e?{status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}:undefined};
+  lessonCount:(db.lessons||[]).filter(l=>(l.courseId||'rac')===c.id).length+(db.videos||[]).filter(v=>(v.courseId||'rac')===c.id).length,chapters:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),chapterCount:(parseInt(c.chapters)>0?parseInt(c.chapters):(c.id==='rac'?10:null)),enrollment:e?(isSpecialAccount(u)?{status:'approved',specialAccess:true,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}:{status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}):undefined};
   if(admin){out.ownBkash=c.bkash||'';out.ownNagad=c.nagad||'';out.buyers=0;out.proofPending=0;for(const x of Object.values(db.users)){const s=enrollment(x,c.id).status;if(s==='approved')out.buyers++;else if(s==='proof_pending'||s==='code_pending')out.proofPending++;}}
   return out;};
 const courseQuery=(list,url)=>{const q=String(url.searchParams.get('q')||'').trim().toLowerCase(),dept=cleanDepartment(url.searchParams.get('department')),sem=cleanSemester(url.searchParams.get('semester')),cat=cleanCategory(url.searchParams.get('category'));
@@ -571,7 +583,7 @@ const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.up
   bkash:pr.bkash||db.settings.bkashNumber||'',nagad:pr.nagad||db.settings.nagadNumber||'',photo:pr.photo||((pr.id==='schooling-jersey'||pr.id==='schooling-genji')?'img/product-jersey.jpg':'img/product-book.jpg'),createdAt:pr.createdAt,
   orders:db.productOrders.filter(o=>o.productId===pr.id).length});
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
-  blocked:!!u.blocked, verified:u.verified!==false, hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
+  blocked:!!u.blocked, verified:u.verified!==false, specialAccount:isSpecialAccount(u), hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
   enrollments:pubEnrollments(u),
   deviceId:u.deviceId||null, deviceName:u.deviceName||'', deviceUnlocked:!!u.deviceUnlocked, deviceLocked:!u.deviceUnlocked&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||'',
   profile:pubProfile(u)}; };
@@ -794,7 +806,7 @@ const server = http.createServer(async (req,res)=>{
       await storeFile('proofs',file, Buffer.from(m[2],'base64'));
       const e=enrollment(me,course.id);
       e.proofFile=file; e.proofAt=new Date().toISOString();
-      if(e.status!=='approved') e.status='proof_pending';
+      if(e.status!=='approved'){e.status='proof_pending';e.pendingAt=e.proofAt;}
       syncLegacy(me);
       logActivity('proof',me.email,me.email+' sent payment proof for '+course.name+'.'); save(); notify('Schooling: payment proof received', me.email+' sent payment proof for '+course.name+'. Please approve from the admin panel.');
       return send(res,200,{ok:true,user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))});
@@ -839,7 +851,7 @@ const server = http.createServer(async (req,res)=>{
       if(!rec.usedBy){ rec.usedBy=me.email; rec.usedAt=new Date().toISOString(); logActivity('code',me.email,me.email+' redeemed an activation code for '+(db.courses.find(c=>c.id===rec.courseId)||{}).name+'.'); }
       e.activationCode=code;
       if(e.status==='approved'){ rec.status='approved'; rec.approvedAt=rec.approvedAt||new Date().toISOString(); }
-      else { rec.status='used'; e.status='code_pending'; }
+      else { rec.status='used'; e.status='code_pending'; e.pendingAt=rec.usedAt||new Date().toISOString(); }
       syncLegacy(me); save();
       notify('Schooling: activation code used', me.email+' used an activation code for '+course.name+'. Pending your approval in the admin panel.');
       return send(res,200,{ok:true,pending:e.status!=='approved',
@@ -992,12 +1004,15 @@ const server = http.createServer(async (req,res)=>{
       if(!isAdmin) return send(res,401,{error:'Admin login required'});
       if (p==='/api/admin/summary' && req.method==='GET'){
         const users=Object.values(db.users||{});
+        const takaResetMs=db.takaResetAt?Date.parse(db.takaResetAt):0;
+        const afterReset=t=>!takaResetMs||(t&&Date.parse(t)>takaResetMs);
         const courseRows=(db.courses||[]).map(c=>{
           const es=users.map(u=>enrollment(u,c.id));
           const approved=es.filter(e=>e.status==='approved').length;
           const pending=es.filter(e=>['proof_pending','code_pending'].includes(e.status)).length;
+          const pendingAfterReset=es.filter(e=>['proof_pending','code_pending'].includes(e.status)&&afterReset(e.pendingAt||e.proofAt)).length;
           return {id:c.id,name:c.name,isFree:!!c.isFree&&!c.comingSoon,isComingSoon:!!c.comingSoon,accessType:c.comingSoon?'coming':(c.isFree?'free':'buy'),price:c.price||0,oldPrice:c.oldPrice||null,semester:c.semester||null,category:c.category||'general',deleted:!!c.deletedAt,
-            buyers:approved,pending,estimatedTaka:es.filter(e=>e.status==='approved').reduce((a,e)=>a+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0)),0),pendingTaka:(c.isFree||c.comingSoon)?0:pending*(c.price||0)};});
+            buyers:approved,pending,estimatedTaka:es.filter(e=>e.status==='approved'&&afterReset(e.approvedAt)).reduce((a,e)=>a+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0)),0),pendingTaka:(c.isFree||c.comingSoon)?0:pendingAfterReset*(c.price||0)};});
         const buyers=new Set(),approvedStudents=new Set();
         let approvedEnrollments=0,pendingEnrollments=0;
         users.forEach(u=>{(db.courses||[]).forEach(c=>{const s=enrollment(u,c.id).status;
@@ -1005,7 +1020,7 @@ const server = http.createServer(async (req,res)=>{
           if(['proof_pending','code_pending'].includes(s))pendingEnrollments++;});});
         const orders=db.productOrders||[];
         const courseTaka=courseRows.reduce((a,c)=>a+c.estimatedTaka,0);
-        const productTaka=orders.reduce((a,o)=>a+(o.price||0),0);
+        const productTaka=orders.filter(o=>afterReset(o.at)).reduce((a,o)=>a+(o.price||0),0);
         return send(res,200,{summary:{
           totalAccounts:users.length,
           verified:users.filter(u=>u.verified!==false).length,
@@ -1020,8 +1035,14 @@ const server = http.createServer(async (req,res)=>{
           activeProducts:(db.products||[]).filter(x=>!x.deletedAt).length,
           productOrders:orders.length,
           courseTaka,productTaka,totalTaka:courseTaka+productTaka,
-          pendingTaka:courseRows.reduce((a,c)=>a+c.pendingTaka,0),
+          pendingTaka:courseRows.reduce((a,c)=>a+c.pendingTaka,0),takaResetAt:db.takaResetAt||null,
           courses:courseRows}});}
+      if (p==='/api/admin/taka-reset' && req.method==='POST'){
+        const b=await body(req);
+        if(!b||b.confirm!==true) return send(res,400,{error:'Please confirm Taka Hisab reset.'});
+        db.takaResetAt=new Date().toISOString();
+        logActivity('taka-reset','admin','Taka Hisab reset to 0. Students, courses, access and orders were NOT deleted; only taka counting restarted.');
+        save(); return send(res,200,{ok:true,takaResetAt:db.takaResetAt}); }
       if (p==='/api/admin/activity' && req.method==='GET')
         return send(res,200,{activity:(db.activity||[]).slice(0,200)});
       if (p==='/api/admin/activity/clear' && req.method==='POST'){
@@ -1088,6 +1109,32 @@ const server = http.createServer(async (req,res)=>{
           +', Slow Mode '+(db.appControl.slowMode?('ON ('+db.appControl.slowDelayMs+'ms)'):'OFF')+'.');
         save(); return send(res,200,{appControl:db.appControl});
       }
+      if (p==='/api/admin/special-accounts' && req.method==='GET'){
+        const list=(db.specialAccounts||[]).map(x=>{const u=db.users[x.email];
+          return {email:x.email,addedAt:x.addedAt||null,accountExists:!!u,
+            name:u?((u.profile||{}).name||''):'' ,verified:u?u.verified!==false:null,
+            blocked:u?!!u.blocked:false};});
+        return send(res,200,{specialAccounts:list}); }
+      if (p==='/api/admin/special-accounts' && req.method==='POST'){
+        const b=await body(req);
+        const em=String(b.email||'').trim().toLowerCase();
+        if(!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(em))
+          return send(res,400,{error:'Enter a valid email address.'});
+        if(b.remove){
+          const before=(db.specialAccounts||[]).length;
+          db.specialAccounts=(db.specialAccounts||[]).filter(x=>x.email!==em);
+          if(db.specialAccounts.length!==before){
+            logActivity('special-account','admin','Special Account removed: '+em+'. All-course access and screenshot/record/share permission are OFF for this email.');
+            save(); }
+        } else if(!(db.specialAccounts||[]).some(x=>x.email===em)){
+          db.specialAccounts.push({email:em,addedAt:new Date().toISOString()});
+          logActivity('special-account','admin','Special Account added: '+em+'. This email can open all courses and use screenshot/record/share in the app.');
+          save(); }
+        const list=(db.specialAccounts||[]).map(x=>{const u=db.users[x.email];
+          return {email:x.email,addedAt:x.addedAt||null,accountExists:!!u,
+            name:u?((u.profile||{}).name||''):'' ,verified:u?u.verified!==false:null,
+            blocked:u?!!u.blocked:false};});
+        return send(res,200,{ok:true,specialAccounts:list}); }
       if (p==='/api/admin/users'){
         const users=Object.values(db.users).map(u=>{
             const x=pubUser(u); x.profile.photo=(u.profile||{}).photo||''; return x; })

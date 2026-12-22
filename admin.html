@@ -77,7 +77,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
-<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#helpCard" onclick="loadHelp();">Help Messages <span id="helpNavCount"></span></a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a><a href="#codeGenCard" onclick="loadCodes();">Code Generator</a></div></div>
+<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a><a href="#specialAccountCard" onclick="loadSpecialAccounts();">Special Account <span id="specialNavCount"></span></a><a href="#helpCard" onclick="loadHelp();">Help Messages <span id="helpNavCount"></span></a><a href="#pendingCard" onclick="openPendingApprovals();return false;">Pending List <span id="pendingNavCount"></span></a><a href="#codeGenCard" onclick="loadCodes();">Code Generator</a></div></div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
@@ -195,6 +195,12 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <option value="3000">3 seconds</option><option value="5000">5 seconds</option></select></label>
 <button class="ghost" id="acSlowBtn" onclick="toggleSlowMode()">Turn Slow Mode ON</button>
 <div id="acMsg" class="hint"></div></div>
+<div class="card" id="specialAccountCard"><h2>⭐ Special Account</h2>
+<p class="hint">Add your group members' emails here. A Special Account can open <b>all courses</b> without buying, and only Special Accounts can use <b>screenshot, screen record and screen share</b> in the app. Everyone else stays blocked. You can add an email before that person creates an account - it starts working when they sign up and verify with the same email. Remove an email anytime to turn it off.</p>
+<label>Email <input id="specialEmail" type="email" inputmode="email" placeholder="name@gmail.com" autocomplete="off"></label>
+<button class="big" onclick="addSpecialAccount()">Add Special Account</button>
+<div id="specialMsg" class="hint"></div><div class="err" id="specialErr"></div>
+<h3>Special Accounts <span id="specialCount"></span></h3><div id="specialList">Loading...</div></div>
 <div class="card" id="helpCard"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
 <p class="hint">Students tap <b>Help</b> in the app and write here. Each student has a separate thread - tap a thread to read and reply.</p>
 <p class="hint" id="helpSummary"></p>
@@ -250,7 +256,7 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadSummary();loadNotices();loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadSummary();loadNotices();loadAppControl();loadSpecialAccounts();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
 async function loadSummary(){try{const j=await api('/api/admin/summary'),s=j.summary;
  const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
  $('summaryBox').innerHTML=`<div class="sumgrid">
@@ -261,10 +267,18 @@ async function loadSummary(){try{const j=await api('/api/admin/summary'),s=j.sum
  <h3>Taka Hisab</h3><div class="sumgrid">
  ${box('৳'+s.courseTaka,'Course Taka')}${box('৳'+s.productTaka,'Shop Taka',1)}
  ${box('৳'+s.totalTaka,'Total Taka')}${box('৳'+s.pendingTaka,'Pending Taka',1)}</div>
- <p class="hint">Course taka is exact: each approval saves the course price at approval time, so later price changes do not change past hisab.</p>
+ <p class="hint">Course taka is exact: each approval saves the course price at approval time, so later price changes do not change past hisab.${s.takaResetAt?'<br>Taka Hisab last reset: <b>'+new Date(s.takaResetAt).toLocaleString()+'</b>. Only approvals/orders after reset are counted.':''}</p>
+ <button class="bad" onclick="resetTakaHisab()">🗑 Delete / Reset Taka Hisab</button>
+ <div id="takaResetMsg" class="hint"></div>
  <table><tr><th>Course</th><th>Price</th><th>Buyers</th><th>Pending</th><th>Taka</th></tr>
  ${s.courses.map(c=>`<tr><td>${esc(c.name)}${c.deleted?' (Deleted)':''}</td><td>${courseAccess(c)==='coming'?'<span class="comingbadge">Coming Soon</span>':(c.isFree?'<span class="freebadge">FREE</span>':'৳'+c.price)}</td><td>${c.buyers}</td><td>${c.pending}</td><td>৳${c.estimatedTaka}</td></tr>`).join('')}</table>`;
  }catch(e){$('summaryBox').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
+async function resetTakaHisab(){
+  if(!confirm('Delete / Reset Taka Hisab?\n\nCourse Taka, Shop Taka, Total Taka and Pending Taka will become 0 and counting will start again from now.\n\nStudents, courses, bought access and orders will NOT be deleted.'))return;
+  try{const j=await api('/api/admin/taka-reset',{method:'POST',body:JSON.stringify({confirm:true})});
+    await loadSummary();
+    const m=$('takaResetMsg');if(m)m.textContent='Taka Hisab reset done. Counting started again from '+new Date(j.takaResetAt).toLocaleString()+'.';
+  }catch(e){alert(e.message);}}
 function setAccessType(prefix,type){const h=document.getElementById(prefix+'Access');if(h)h.value=type;const b=document.getElementById(prefix+'Buy'),f=document.getElementById(prefix+'Free'),cm=document.getElementById(prefix+'Coming');if(b)b.classList.toggle('active',type==='buy');if(f)f.classList.toggle('active',type==='free');if(cm)cm.classList.toggle('active',type==='coming');document.querySelectorAll('.pricefields-'+prefix).forEach(w=>w.style.display=(type==='free'||type==='coming')?'none':'block');}
 function courseAccess(c){return c&&(c.isComingSoon||c.comingSoon||c.accessType==='coming')?'coming':(c&&c.isFree?'free':'buy');}
 function accessToggleHtml(prefix,courseOrFree){const type=(courseOrFree&&typeof courseOrFree==='object')?courseAccess(courseOrFree):(courseOrFree?'free':'buy');return '<div class="accesstoggle"><button type="button" id="'+prefix+'Buy" class="'+(type==='buy'?'active':'')+'" onclick="setAccessType(\''+prefix+'\',\'buy\')">Buy</button><button type="button" id="'+prefix+'Free" class="freebtn'+(type==='free'?' active':'')+'" onclick="setAccessType(\''+prefix+'\',\'free\')">Free</button><button type="button" id="'+prefix+'Coming" class="comingbtn'+(type==='coming'?' active':'')+'" onclick="setAccessType(\''+prefix+'\',\'coming\')">Coming Soon</button></div><input type="hidden" id="'+prefix+'Access" value="'+type+'">';}
@@ -551,7 +565,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
   $('users').innerHTML=users.map((u,idx)=>{const p=u.profile||{};const did='student-'+idx+'-'+String(u.email).replace(/[^a-z0-9]/gi,'');
    const bought=Object.values(u.enrollments||{}).some(e=>e.status==='approved');
    return `<div class="studentcard" data-email="${esc(u.email)}">
-   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
+   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b>${bought?'<span class="approvedbadge">✓ Approved</span>':''}${u.specialAccount?'<span class="approvedbadge" style="background:#7a5c00">⭐ Special</span>':''} · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${u.deviceUnlocked?'🔓 Device Unlocked':(u.deviceId?'🔒 Device Locked':'Device —')} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
    <div>${phoneLinks(p.phone)}</div>
    <div class="studentdetails" id="${did}">
    ${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
@@ -792,6 +806,32 @@ async function toggleRecord(){
 
 if(tok) show();
 
+let specialAccounts=[];
+function renderSpecialAccounts(){
+  const nav=$('specialNavCount');if(nav)nav.textContent=specialAccounts.length?'('+specialAccounts.length+')':'';
+  const cnt=$('specialCount');if(cnt)cnt.textContent=specialAccounts.length?'('+specialAccounts.length+')':'';
+  const el=$('specialList');if(!el)return;
+  el.innerHTML=specialAccounts.length?specialAccounts.map(x=>`<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border:1.5px solid #e6c65c;background:#fffaf0;border-radius:12px;padding:12px;margin:8px 0"><div style="min-width:0;word-break:break-all"><b>⭐ ${esc(x.email)}</b><br><small>${x.accountExists?esc(x.name||'Account created')+' · '+(x.verified?'Verified':'Not verified yet')+(x.blocked?' · Blocked':''):'Account not created yet - will work after sign up + verify with this email'}${x.addedAt?' · Added '+new Date(x.addedAt).toLocaleString():''}</small></div><button class="bad" style="flex:0 0 auto" onclick="removeSpecialAccount('${esc(x.email)}')">Remove</button></div>`).join('')
+    :'<p class="hint">No Special Account yet. Add an email above.</p>';
+}
+async function loadSpecialAccounts(){try{const j=await api('/api/admin/special-accounts');specialAccounts=j.specialAccounts||[];renderSpecialAccounts();}catch(e){const el=$('specialList');if(el)el.innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
+async function addSpecialAccount(){
+  const em=$('specialEmail').value.trim().toLowerCase();
+  $('specialErr').textContent='';$('specialMsg').textContent='';
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){$('specialErr').textContent='Enter a valid email address.';return;}
+  try{const j=await api('/api/admin/special-accounts',{method:'POST',body:JSON.stringify({email:em})});
+    specialAccounts=j.specialAccounts||[];renderSpecialAccounts();$('specialEmail').value='';
+    $('specialMsg').textContent='Added: '+em+' - all courses open + screenshot/record/share allowed for this email.';
+    loadUsers(true);
+  }catch(e){$('specialErr').textContent=e.message;}}
+async function removeSpecialAccount(em){
+  if(!confirm('Remove Special Account '+em+'? All-course access and screenshot/record/share permission will turn OFF for this email.'))return;
+  $('specialErr').textContent='';$('specialMsg').textContent='';
+  try{const j=await api('/api/admin/special-accounts',{method:'POST',body:JSON.stringify({email:em,remove:true})});
+    specialAccounts=j.specialAccounts||[];renderSpecialAccounts();
+    $('specialMsg').textContent='Removed: '+em+'.';
+    loadUsers(true);
+  }catch(e){$('specialErr').textContent=e.message;}}
 async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';document.getElementById('bkashSetting').value=(j.settings&&j.settings.bkashNumber)||'';document.getElementById('nagadSetting').value=(j.settings&&j.settings.nagadNumber)||'';}catch(e){}}
 let appControl={maintenance:false,slowMode:false,slowDelayMs:2000,maintenanceMessage:''};
 function renderAppControl(){
