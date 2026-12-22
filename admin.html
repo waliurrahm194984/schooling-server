@@ -101,7 +101,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button type="button" onclick="goAdminSection('homeVideosCard')">Home Videos &amp; Live Class</button>
 <button type="button" onclick="goAdminSection('coursesCard')">Courses</button>
 <button type="button" onclick="goAdminSection('productsCard')">Shop</button>
-<button type="button" class="qgreen" onclick="goAdminSection('studentsCard')">Student List</button>
+<button type="button" class="qgreen" onclick="openStudentList()">Student List</button>
 <button type="button" onclick="goAdminSection('lessonCard')">Add Lesson</button>
 <button type="button" onclick="goAdminSection('suggestionsCard')">Super Suggestions</button>
 <button type="button" onclick="goAdminSection('classVideoCard')">Class Video</button>
@@ -589,9 +589,12 @@ function deviceBtns(u){return u.deviceUnlocked
   :`<button class="ghost" onclick="if(confirm('Unlock device? Student can login from a new phone once - that login auto-locks to the new phone.'))act('${u.email}','unlockDevice')">🔓 Unlock Device</button>`;}
 function approvedBadge(u){return Object.values(u.enrollments||{}).some(e=>e.status==='approved')?' <span class="approvedbadge">✓ Approved</span>':'';}
 function openStudentList(){adminSegment='all';selectedAdminCourse='';curFilter='all';document.querySelectorAll('#segmentTabs .tab[data-seg]').forEach(b=>b.classList.toggle('active',b.dataset.seg==='all'));if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderSegmentView();renderCourseList();renderTabs();renderUsers();renderVideos();renderLessons();$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}
-function openStudentDetail(email){curFilter='all';if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderTabs();renderUsers();const card=document.querySelector('.studentcard[data-email="'+CSS.escape(email)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');card.scrollIntoView({behavior:'smooth',block:'start'});}else{$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}}
-function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
-  let base=adminSegment==='all'?allUsers:allUsers.filter(u=>segIds.some(id=>{const e=(u.enrollments||{})[id];return e&&['approved','proof_pending','code_pending'].includes(e.status);})||(adminSegment!=='english'&&semOf(u)===adminSegment));
+function openStudentDetail(email){adminSegment='all';selectedAdminCourse='';curFilter='all';document.querySelectorAll('#segmentTabs .tab[data-seg]').forEach(b=>b.classList.toggle('active',b.dataset.seg==='all'));if($('studentSearch'))$('studentSearch').value='';if($('studentSemester'))$('studentSemester').value='';renderTabs();renderUsers();const card=document.querySelector('.studentcard[data-email="'+CSS.escape(email)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');card.scrollIntoView({behavior:'smooth',block:'start'});}else{$('studentsCard').scrollIntoView({behavior:'smooth',block:'start'});}}
+function renderUsers(){
+  // Student List always starts from EVERY account (approved, pending, did-not-buy, unverified, blocked).
+  // Semester/English segment selection must never hide account students here;
+  // only the explicit Student List tabs/search/semester filter below may narrow it.
+  let base=allUsers.slice();
   const q=($('studentSearch')?$('studentSearch').value:'').trim().toLowerCase();
   const semF=$('studentSemester')?$('studentSemester').value:'';
   if(semF)base=base.filter(u=>semOf(u)===semF);
@@ -600,7 +603,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
   if($('studentCount'))$('studentCount').textContent=users.length+' student(s) shown · '+allUsers.length+' total account(s)';
   if(!allUsers.length){$('users').innerHTML='No one has signed up yet.';return;}
   if(!users.length){$('users').innerHTML='No student found. Search / semester / tab change kore dekho.';return;}
-  const courseList=(segmentCourses().length?segmentCourses():(adminSegment==='all'&&allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]));
+  const courseList=(allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]);
   $('users').innerHTML=users.map((u,idx)=>{const p=u.profile||{};const did='student-'+idx+'-'+String(u.email).replace(/[^a-z0-9]/gi,'');
    const bought=Object.values(u.enrollments||{}).some(e=>e.status==='approved');
    return `<div class="studentcard" data-email="${esc(u.email)}">
