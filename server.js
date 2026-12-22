@@ -46,7 +46,7 @@ function enrollment(u,courseId){
     : {status:'pending',proofFile:null,proofAt:null,approvedAt:null};
   return u.enrollments[courseId];
 }
-function syncLegacy(u){ const e=enrollment(u,'rac');
+function syncLegacy(u){ if(!(db.courses||[]).find(c=>c.id==='rac'))return; const e=enrollment(u,'rac');
   u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
 const cleanSemester=v=>{const n=parseInt(v,10);return n>=1&&n<=8?n:null;};
 const cleanCategory=v=>['english','semester','general'].includes(String(v||'').toLowerCase())?String(v).toLowerCase():null;
@@ -54,8 +54,13 @@ const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electro
 const cleanDepartment=v=>DEPARTMENTS.find(d=>d.toLowerCase()===String(v||'').trim().toLowerCase())||'';
 function normalizeDb(){
 if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
+if(!db.permanentlyDeleted||typeof db.permanentlyDeleted!=='object'||Array.isArray(db.permanentlyDeleted)) db.permanentlyDeleted={courses:[],products:[]};
+['courses','products'].forEach(k=>{ if(!Array.isArray(db.permanentlyDeleted[k]))db.permanentlyDeleted[k]=[];
+  db.permanentlyDeleted[k]=[...new Set(db.permanentlyDeleted[k].map(x=>String(x||'')).filter(Boolean))]; });
 if(!Array.isArray(db.courses)) db.courses=[];
-if(!db.courses.find(c=>c.id==='rac'))
+db.courses=db.courses.filter(c=>!db.permanentlyDeleted.courses.includes(c.id));
+if(Array.isArray(db.products)) db.products=db.products.filter(pr=>!db.permanentlyDeleted.products.includes(pr.id));
+if(!db.courses.find(c=>c.id==='rac')&&!db.permanentlyDeleted.courses.includes('rac'))
   db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
     price:100,oldPrice:260,isFree:false,semester:3,category:'semester',department:'Mechanical',bkash:'',nagad:'',createdAt:new Date().toISOString()});
 if(!Array.isArray(db.videos)) db.videos=[];
@@ -87,6 +92,7 @@ db.courses.forEach(c=>{c.comingSoon=!!c.comingSoon;c.isFree=c.comingSoon?false:!
 if(!Array.isArray(db.products)) db.products=[
  {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
+if(Array.isArray(db.products)) db.products=db.products.filter(pr=>!db.permanentlyDeleted.products.includes(pr.id));
 if(!Array.isArray(db.productOrders)) db.productOrders=[];
 if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'TEACHER'};
 if(!db.appControl||typeof db.appControl!=='object') db.appControl={};
@@ -121,7 +127,7 @@ db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; v.chapter=Math.min(100,
     if(!keep.deviceId)keep.deviceId=other.deviceId||null;
     merged[em]=keep; });
   db.users=merged; }
-Object.values(db.users||{}).forEach(u=>{ enrollment(u,'rac'); syncLegacy(u); });
+Object.values(db.users||{}).forEach(u=>{ if(db.courses.find(c=>c.id==='rac'))enrollment(u,'rac'); syncLegacy(u); });
 }
 function writeLocalCache(snapshot){
   try{ const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, snapshot); fs.renameSync(tmp, DB_FILE); }
@@ -1214,6 +1220,32 @@ const server = http.createServer(async (req,res)=>{
         logActivity('course','admin','Course restored in app: '+c.name); save();
         return send(res,200,{ok:true,course:pubCourse(c,null,true)});
       }
+      if (p==='/api/admin/courses/permanent-delete' && req.method==='POST'){
+        const b=await body(req); const id=b&&b.id;
+        if(!b||b.confirm!=='DELETE') return send(res,400,{error:'Type DELETE to permanently delete this course.'});
+        const i=db.courses.findIndex(x=>x.id===id);
+        if(i<0) return send(res,404,{error:'Course not found.'});
+        const [c]=db.courses.splice(i,1);
+        const goneLessons=(db.lessons||[]).filter(l=>(l.courseId||'rac')===id);
+        const goneVideos=(db.videos||[]).filter(v=>(v.courseId||'rac')===id);
+        db.lessons=(db.lessons||[]).filter(l=>(l.courseId||'rac')!==id);
+        db.videos=(db.videos||[]).filter(v=>(v.courseId||'rac')!==id);
+        const codesBefore=(db.activationCodes||[]).length;
+        db.activationCodes=(db.activationCodes||[]).filter(x=>x.courseId!==id);
+        let enrollmentsRemoved=0; const proofFiles=[];
+        Object.values(db.users||{}).forEach(u=>{ const e=u.enrollments&&u.enrollments[id];
+          if(e){ enrollmentsRemoved++; if(e.proofFile)proofFiles.push(e.proofFile); delete u.enrollments[id]; }
+          if(id==='rac'){ u.status='pending'; u.proofFile=null; u.proofAt=null; u.approvedAt=null; } });
+        if(!db.permanentlyDeleted||typeof db.permanentlyDeleted!=='object')db.permanentlyDeleted={courses:[],products:[]};
+        if(!Array.isArray(db.permanentlyDeleted.courses))db.permanentlyDeleted.courses=[];
+        if(!db.permanentlyDeleted.courses.includes(id))db.permanentlyDeleted.courses.push(id);
+        logActivity('course','admin','Course PERMANENTLY deleted: '+c.name+' ('+goneLessons.length+' lesson(s), '+goneVideos.length+' class video(s), '+enrollmentsRemoved+' enrollment(s), '+(codesBefore-db.activationCodes.length)+' code(s) removed). This cannot be undone.');
+        save();
+        for(const l of goneLessons) for(const f of [l.file,l.notePdf,...(l.noteFiles||[])]) if(f){try{await deleteFile('lessons',f);}catch(e){}}
+        for(const v of goneVideos) if(v.file){try{await deleteFile('videos',v.file);}catch(e){}}
+        for(const f of proofFiles){try{await deleteFile('proofs',f);}catch(e){}}
+        return send(res,200,{ok:true,permanent:true,name:c.name,lessonsRemoved:goneLessons.length,videosRemoved:goneVideos.length,enrollmentsRemoved,codesRemoved:codesBefore-db.activationCodes.length});
+      }
       if (p==='/api/admin/proof'){
         const u=db.users[url.searchParams.get('email')||''];
         const cid=url.searchParams.get('courseId')||'rac';
@@ -1374,6 +1406,21 @@ const server = http.createServer(async (req,res)=>{
         pr.deletedAt=null; pr.updatedAt=new Date().toISOString();
         logActivity('product','admin','Product restored in app: '+pr.name); save();
         return send(res,200,{ok:true,product:pubProduct(pr)}); }
+      if (p==='/api/admin/products/permanent-delete' && req.method==='POST'){
+        const b=await body(req); const id=b&&b.id;
+        if(!b||b.confirm!=='DELETE') return send(res,400,{error:'Type DELETE to permanently delete this product.'});
+        const i=(db.products||[]).findIndex(x=>x.id===id);
+        if(i<0) return send(res,404,{error:'Product not found.'});
+        const [pr]=db.products.splice(i,1);
+        const goneOrders=(db.productOrders||[]).filter(o=>o.productId===id);
+        db.productOrders=(db.productOrders||[]).filter(o=>o.productId!==id);
+        if(!db.permanentlyDeleted||typeof db.permanentlyDeleted!=='object')db.permanentlyDeleted={courses:[],products:[]};
+        if(!Array.isArray(db.permanentlyDeleted.products))db.permanentlyDeleted.products=[];
+        if(!db.permanentlyDeleted.products.includes(id))db.permanentlyDeleted.products.push(id);
+        logActivity('product','admin','Product PERMANENTLY deleted: '+pr.name+' ('+goneOrders.length+' order(s) removed). This cannot be undone.');
+        save();
+        for(const o of goneOrders) if(o.proofFile){try{await deleteFile('proofs',o.proofFile);}catch(e){}}
+        return send(res,200,{ok:true,permanent:true,name:pr.name,ordersRemoved:goneOrders.length}); }
       if (p==='/api/admin/product-proof'){
         const o=db.productOrders.find(x=>x.id===url.searchParams.get('id'));
         if(!o||!o.proofFile) return send(res,404,{error:'No proof found'});
