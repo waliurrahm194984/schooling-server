@@ -516,9 +516,12 @@ function issueResetCode(u){
   notify('Schooling: password reset code', u.email+' password reset code sent'+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
   return code;
 }
+const profileCompletion = u => { const p=u.profile||{};
+  const fields=[p.photo,p.name,p.boardRoll,u.email,p.phone,p.parentsName,p.parentsNumber,p.institute,p.semester];
+  return Math.round(fields.filter(v=>String(v||'').trim()).length/fields.length*100); };
 const pubProfile = u => { const p=u.profile||{};
   return {name:p.name||'', boardRoll:p.boardRoll||'', phone:p.phone||'', institute:p.institute||'',
-    semester:p.semester||'', parentsName:p.parentsName||'', parentsNumber:p.parentsNumber||'', hasPhoto:!!p.photo}; };
+    semester:p.semester||'', parentsName:p.parentsName||'', parentsNumber:p.parentsNumber||'', hasPhoto:!!p.photo, profileCompletion:profileCompletion(u)}; };
 function defaultCover(c){const svg=`<svg xmlns='http://www.w3.org/2000/svg' width='960' height='540'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='#12284b'/><stop offset='1' stop-color='#0b6e4f'/></linearGradient></defs><rect width='960' height='540' fill='url(#g)'/><rect x='330' y='70' width='300' height='400' rx='18' fill='#fff'/><rect x='330' y='70' width='34' height='400' fill='#c99700'/><text x='495' y='200' font-size='84' text-anchor='middle'>🎓</text><text x='495' y='295' font-family='Georgia' font-size='46' font-weight='bold' fill='#12284b' text-anchor='middle'>${c.id==='rac'?'RAC':'Schooling'}</text><text x='495' y='350' font-family='sans-serif' font-size='24' fill='#333' text-anchor='middle'>${String(c.name||'Course').replace(/[<>&]/g,'').slice(0,42)}</text><text x='480' y='515' font-family='Georgia' font-size='30' fill='#ffc857' text-anchor='middle'>Schooling</text></svg>`;
   return 'data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64');}
 const DEVICE_MSG='This account is already active on another device. Please contact admin.';
@@ -594,7 +597,7 @@ const server = http.createServer(async (req,res)=>{
 
     if (p==='/api/signup' && req.method==='POST'){
       if(!rateOk(req,'signup',10,3600e3)) return send(res,429,{error:'Too many sign-up attempts. Please try again later.'});
-      const {name,boardRoll,email,phone,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId}=await body(req);
+      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId}=await body(req);
       const em=String(email||'').trim().toLowerCase();
       const nm=String(name||'').trim().slice(0,80);
       const roll=String(boardRoll||'').trim().slice(0,40);
@@ -607,13 +610,14 @@ const server = http.createServer(async (req,res)=>{
         return send(res,400,{error:'Password and Re-Password do not match, please check again.'});
       const gp=gmailProblem(em); if(gp) return send(res,400,{error:gp});
       if(!password||typeof password!=='string'||password.length<6||password.length>128) return send(res,400,{error:'Password must be 6 to 128 characters.'});
+      if(semester!==undefined&&semester!==''&&semester!==null&&!cleanSemester(semester)) return send(res,400,{error:'Select your semester (1 to 8).'});
       // One Gmail = one account, even with a different password.
       if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
       db.users[em]={email:em,passHash:hashPw(password),createdAt:new Date().toISOString(),
         status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,lastDeviceId:dev,
         lastLoginAt:new Date().toISOString(),
-        profile:{name:nm,boardRoll:roll,phone:ph,institute:'',semester:'',parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
+        profile:{name:nm,boardRoll:roll,phone:ph,institute:String(institute||'').trim().slice(0,120),semester:(cleanSemester(semester)?String(cleanSemester(semester)):''),parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
       logActivity('signup',em,nm+' created an account (unverified). Phone: '+ph); issueVerifyCode(db.users[em]); save(); notify('Schooling: new sign up', nm+' ('+em+', '+ph+') created an account, waiting email verification.');
       return send(res,200,{needVerification:true,email:em,user:pubUser(db.users[em]),message:'A 6-digit verification code was sent to your Gmail. Check inbox and Spam, then enter the code to activate your account.'});
     }

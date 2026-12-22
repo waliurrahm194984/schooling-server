@@ -60,6 +60,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 .sumbox.light{background:#eef3f8;color:#12284b}.sumbox.light b{color:#12284b}
 .quicknav{display:flex;flex-wrap:wrap;gap:8px}#segmentTabs{gap:5px}#segmentTabs .tab{padding:6px 9px;font-size:12.5px}.segcourse{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;margin:7px 0;border-radius:12px}.segbox{border:1.5px solid #d7e3ec;border-radius:14px;padding:14px;margin:14px 0;background:#fbfdff}
 .accesstoggle{display:flex;gap:8px;margin:8px 0}.accesstoggle button{flex:1;background:#e8eef2;color:#0b3d5c;padding:12px}.accesstoggle button.active{background:#0b3d5c;color:#fff}.accesstoggle button.freebtn.active{background:#1a7f37}.freebadge{background:#d3f2dd;color:#14532d;border-radius:99px;padding:2px 10px;font-weight:800}
+.studentcard{border:1.5px solid #d7e3ec;border-radius:14px;padding:12px;margin:10px 0;background:#fbfdff}.studenthead{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;border-radius:12px}.studentdetails{display:none;padding:12px 4px 4px}.studentdetails.open{display:block}.detailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.detailgrid b{display:block;word-break:break-word}
 .quicknav a{background:#e8eef2;color:#0b3d5c;text-decoration:none;font-weight:800;border-radius:999px;padding:9px 13px}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
@@ -76,7 +77,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
-<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Students</a><a href="#appControlCard">App Control</a></div></div>
+<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Student List</a><a href="#appControlCard">App Control</a></div></div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button></div>
@@ -180,9 +181,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="sendbtn" onclick="sendHelpReply()">Send</button>
 </div>
 </div></div>
-<div class="card" id="studentsCard"><h2>Students</h2>
-<p class="hint">Students who signed up but did not buy the course are in the <b>Did Not Buy</b> tab - tap the phone number to call, or tap WhatsApp to chat.</p>
-<div class="tabs" id="tabs"></div><div id="users">Loading...</div></div>
+<div class="card" id="studentsCard"><h2>Student List</h2>
+<p class="hint">Every student who opened an account is here - course kena lagbe na, account khullei list-e thakbe. Tap a student to see full details, then Call or WhatsApp.</p>
+<input id="studentSearch" placeholder="Search name, phone, Gmail, board roll" oninput="renderUsers()">
+<select id="studentSemester" onchange="renderUsers()"><option value="">All Semesters</option><option value="1">Semester 1</option><option value="2">Semester 2</option><option value="3">Semester 3</option><option value="4">Semester 4</option><option value="5">Semester 5</option><option value="6">Semester 6</option><option value="7">Semester 7</option><option value="8">Semester 8</option></select>
+<div class="tabs" id="tabs"></div><div id="studentCount" class="hint"></div><div id="users">Loading...</div></div>
 <div class="card"><h2>Add New Lesson (Auto Update in App)</h2>
 <p class="hint">New lesson appears in students' app automatically - no app update or reinstall needed.</p>
 <select id="lCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
@@ -482,37 +485,52 @@ function phoneLinks(raw){const d=String(raw||'').replace(/\D/g,'');
   return `<a class="phone" href="tel:+${intl}">${esc(local)}</a><br>
    <a class="callbtn call" href="tel:+${intl}">📞 Call</a>
    <a class="callbtn wa" target="_blank" rel="noopener" href="https://wa.me/${intl}">WhatsApp</a>`;}
+function profilePct(u){if(u.profile&&typeof u.profile.profileCompletion==='number')return u.profile.profileCompletion;const p=u.profile||{};const f=[p.photo,p.name,p.boardRoll,u.email,p.phone,p.parentsName,p.parentsNumber,p.institute,p.semester];return Math.round(f.filter(v=>String(v||'').trim()).length/f.length*100);}
+function profileBar(u){const pct=profilePct(u);const col=pct===100?'#1a7f37':'#d32f2f';return `<div style="margin:8px 0"><b style="color:${col}">Profile ${pct}% complete</b>${pct===100?' <span style="color:#1a7f37;font-weight:900">✓ Complete</span>':''}<div style="height:12px;background:#e3e8ec;border-radius:99px;overflow:hidden;margin-top:5px"><div style="height:100%;width:${pct}%;background:${col};border-radius:99px"></div></div></div>`;}
+function semOf(u){const m=String((u.profile||{}).semester||'').match(/[1-8]/);return m?m[0]:'';}
+function toggleStudent(id){const el=document.getElementById(id);if(el)el.classList.toggle('open');}
 function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
-  let base=adminSegment==='all'?allUsers:allUsers.filter(u=>segIds.some(id=>{const e=(u.enrollments||{})[id];return e&&['approved','proof_pending','code_pending'].includes(e.status);})||(adminSegment!=='english'&&String((u.profile||{}).semester||'').replace(/\D/g,'')===adminSegment));
+  let base=adminSegment==='all'?allUsers:allUsers.filter(u=>segIds.some(id=>{const e=(u.enrollments||{})[id];return e&&['approved','proof_pending','code_pending'].includes(e.status);})||(adminSegment!=='english'&&semOf(u)===adminSegment));
+  const q=($('studentSearch')?$('studentSearch').value:'').trim().toLowerCase();
+  const semF=$('studentSemester')?$('studentSemester').value:'';
+  if(semF)base=base.filter(u=>semOf(u)===semF);
+  if(q)base=base.filter(u=>{const p=u.profile||{};return [p.name,p.phone,p.parentsName,p.parentsNumber,p.boardRoll,u.email].join(' ').toLowerCase().includes(q);});
   const users=curFilter==='all'?base:base.filter(u=>catOf(u)===curFilter);
+  if($('studentCount'))$('studentCount').textContent=users.length+' student(s) shown · '+allUsers.length+' total account(s)';
   if(!allUsers.length){$('users').innerHTML='No one has signed up yet.';return;}
-  if(!users.length){$('users').innerHTML='No students in this segment/tab yet.';return;}
-  $('users').innerHTML='<table><tr><th>Student</th><th>Phone / Contact</th><th>Sign up / Device</th><th>Courses / Payment Proof</th><th>Action</th></tr>'+
-   users.map(u=>{const p=u.profile||{};return `<tr>
-   <td>${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
-   <span class="lbl">Name</span><br><b>${esc(p.name||'—')}</b><br>
-   <span class="lbl">Board Roll</span><br>${esc(p.boardRoll||'—')}<br>
-   <span class="lbl">Gmail</span><br>${esc(u.email)}<br>${u.verified===false?'<span class="badge rejected">Unverified Gmail</span>':'<span class="badge approved">Verified Gmail</span>'}</td>
-   <td><span class="lbl">Phone Number</span><br>${phoneLinks(p.phone)}<br>
-   <span class="lbl">Institute</span><br>${esc(p.institute||'—')}<br>
-   <span class="lbl">Semester</span><br>${esc(p.semester||'—')}<br>
-   <span class="lbl">Parents Name</span><br>${esc(p.parentsName||'—')}<br>
-   <span class="lbl">Parents Number</span><br>${phoneLinks(p.parentsNumber)}</td>
-   <td>${new Date(u.createdAt).toLocaleString()}<br>
-   <span class="lbl">Device ID</span><br><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small><br>
-   <span class="lbl">Last login</span><br>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</td>
-   <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${(segmentCourses().length?segmentCourses():(adminSegment==='all'&&allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}])).map(c=>{
-     const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
+  if(!users.length){$('users').innerHTML='No student found. Search / semester / tab change kore dekho.';return;}
+  const courseList=(segmentCourses().length?segmentCourses():(adminSegment==='all'&&allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]));
+  $('users').innerHTML=users.map((u,idx)=>{const p=u.profile||{};const did='student-'+idx+'-'+String(u.email).replace(/[^a-z0-9]/gi,'');
+   const bought=Object.values(u.enrollments||{}).some(e=>e.status==='approved');
+   return `<div class="studentcard">
+   <button class="studenthead" onclick="toggleStudent('${did}')"><b>${esc(p.name||'—')}</b> · ${semOf(u)?'Semester '+semOf(u):'Semester —'} · ${esc(p.phone||'—')}<br><small>${esc(u.email)} · ${u.verified===false?'Unverified':'Verified'} · ${bought?'Course approved':'No course yet'} · Profile ${profilePct(u)}%${profilePct(u)===100?' ✓':''} · Tap for details</small></button>
+   <div>${phoneLinks(p.phone)}</div>
+   <div class="studentdetails" id="${did}">
+   ${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
+   <div class="detailgrid">
+   <div><span class="lbl">Name</span><b>${esc(p.name||'—')}</b></div>
+   <div><span class="lbl">Father / Parents Name</span><b>${esc(p.parentsName||'—')}</b></div>
+   <div><span class="lbl">Parents Number</span>${phoneLinks(p.parentsNumber)}</div>
+   <div><span class="lbl">Semester</span><b>${semOf(u)?'Semester '+semOf(u):'—'}</b></div>
+   <div><span class="lbl">Phone Number</span>${phoneLinks(p.phone)}</div>
+   <div><span class="lbl">Gmail</span><b>${esc(u.email)}</b>${u.verified===false?'<span class="badge rejected">Unverified Gmail</span>':'<span class="badge approved">Verified Gmail</span>'}</div>
+   <div><span class="lbl">Board Roll</span><b>${esc(p.boardRoll||'—')}</b></div>
+   <div><span class="lbl">Institute</span><b>${esc(p.institute||'—')}</b></div>
+   <div><span class="lbl">Account opened</span><b>${new Date(u.createdAt).toLocaleString()}</b></div>
+   <div><span class="lbl">Last login</span><b>${u.lastLoginAt?new Date(u.lastLoginAt).toLocaleString():'—'}</b></div>
+   <div><span class="lbl">Device ID</span><b><small>${esc(u.deviceId?u.deviceId.slice(0,13)+'…':'Not bound yet')}</small></b></div>
+   </div>
+   ${profileBar(u)}<h4>Courses Status</h4>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}
+   ${courseList.map(c=>{const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
      return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
      <span class="badge ${e.status}">${({pending:'Did Not Buy / Not Paid',proof_pending:'Paid - Proof Pending Approval',code_pending:'Code Used - Pending Approval',approved:(c.isFree?'Free / Approved':'Paid / Approved'),rejected:'Rejected'}[e.status]||e.status)}</span><br>
-     ${e.activationCode?`<br><span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
+     ${e.activationCode?`<span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
      ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
-     <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
-   <td>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`
-              :`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
-   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button>
-   </td></tr>`;}).join('')+'</table>';}
+     <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}
+   <div>${u.blocked?`<button class="ghost" onclick="act('${u.email}','unblock')">Unblock</button>`:`<button class="bad" onclick="if(confirm('Block this student?'))act('${u.email}','block')">Block</button>`}
+   <button class="ghost" onclick="if(confirm('Reset device for this student? They can then login from a new phone.'))act('${u.email}','resetDevice')">Reset Device</button></div>
+   </div></div>`;}).join('');}
 async function loadUsers(){try{const j=await api('/api/admin/users');
   allUsers=j.users||[]; if(j.courses)allCourses=j.courses;
   renderTabs();renderUsers();
