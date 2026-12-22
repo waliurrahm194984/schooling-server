@@ -103,7 +103,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <textarea id="liveNote" rows="2" placeholder="Live class note"></textarea>
 <button class="big" onclick="saveHome()">Save Home Videos &amp; Live Class</button>
 <div class="err" id="hvErr"></div></div>
-<div class="card"><h2>Courses</h2>
+<div class="card"><h2>Courses</h2><p class="hint">Edit or Delete any running course here. Changes auto-update in the app. Delete removes it from students but keeps enrollments, proofs and lessons safe; Restore brings it back.</p>
 <input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
 <input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
 <input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260">
@@ -114,7 +114,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="big" onclick="addCourse()">Add Course</button>
 <div class="err" id="cErr"></div><div id="cList"></div></div>
 <div class="card"><h2>Shop Products</h2>
-<p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit name, price and photo here.</p>
+<p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit or Delete any product here. Changes auto-update in the app. Delete keeps past orders safe; Restore brings it back.</p>
 <input id="prName" placeholder="Product name, e.g. RAC Book">
 <input id="prPrice" type="number" placeholder="Price (taka), e.g. 300">
 <input id="prOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 450">
@@ -241,10 +241,10 @@ async function delNotice(id){try{await api('/api/admin/notices/delete',{method:'
 async function loadProducts(){try{const j=await api('/api/admin/products');
  allProducts=j.products||[];
  $('prList').innerHTML=allProducts.length?allProducts.map(pr=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
-  <b>${esc(pr.name)}</b> - ${pr.oldPrice?'<s>'+pr.oldPrice+' taka</s> ':''}${pr.price} taka - ${pr.orders||0} order(s)<br>
+  <b>${esc(pr.name)}</b>${pr.deletedAt?' <span class="badge blocked">Deleted from app</span>':''} - ${pr.oldPrice?'<s>'+pr.oldPrice+' taka</s> ':''}${pr.price} taka - ${pr.orders||0} order(s)<br>
   <small>${esc(pr.description||'')}</small><br>
   <button class="ghost" onclick="editProduct('${pr.id}')">Edit</button>
-  <button class="bad" onclick="if(confirm('Delete this product?'))delProduct('${pr.id}')">Delete</button></div>`).join(''):'<p>No products yet.</p>';
+  ${pr.deletedAt?`<button class="ghost" onclick="restoreProduct('${pr.id}')">Restore</button>`:`<button class="bad" onclick="confirmDelProduct('${pr.id}')">Delete</button>`}</div>`).join(''):'<p>No products yet.</p>';
  $('prOrders').innerHTML=(j.orders&&j.orders.length)?j.orders.map(o=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
   <b>${esc(o.productName)}</b> - ${o.price} taka<br>${esc(o.name||'')} ${esc(o.email)} ${esc(o.phone||'')}<br>
   <small>${new Date(o.at).toLocaleString()} - ${esc(o.status)}</small><br>
@@ -264,7 +264,12 @@ async function saveProduct(){try{$('prErr').textContent='';
  $('prBkash').value='';$('prNagad').value='';$('prDesc').value='';$('prPhoto').value='';
  $('prPhotoPreview').style.display='none';$('prSaveBtn').textContent='Add Product';
  $('prErr').textContent='Product saved.';loadProducts();}catch(e){$('prErr').textContent=e.message;}}
-async function delProduct(id){await api('/api/admin/products/delete',{method:'POST',body:JSON.stringify({id})});loadProducts();}
+function confirmDelProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr)return;
+ if(confirm('Delete "'+pr.name+'" from the app Shop?\n\nStudents will no longer see or buy it. Past orders and payment proofs stay safe in admin. You can Restore it later.'))delProduct(id);}
+async function delProduct(id){try{await api('/api/admin/products/delete',{method:'POST',body:JSON.stringify({id})});
+ $('prErr').textContent='Product deleted from app. Orders kept safe.';loadProducts();}catch(e){alert(e.message);}}
+async function restoreProduct(id){try{await api('/api/admin/products/restore',{method:'POST',body:JSON.stringify({id})});
+ $('prErr').textContent='Product restored in app.';loadProducts();}catch(e){alert(e.message);}}
 async function viewProductProof(id){const r=await fetch('/api/admin/product-proof?id='+encodeURIComponent(id),
  {headers:{Authorization:'Bearer '+tok}});
  if(!r.ok){alert('No proof found');return;}
@@ -329,9 +334,9 @@ async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
 async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];
   $('cList').innerHTML=allCourses.length?'<h3>All courses</h3>'+allCourses.map(c=>
-   `<div style="margin:12px 0"><img src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b><br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
+   `<div style="margin:12px 0"><img src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b>${c.deletedAt?' <span class="badge blocked">Deleted from app</span>':''}<br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
-    ${c.id!=='rac'?`<button class="bad" onclick="if(confirm('Delete this course?'))delCourse('${c.id}')">Delete</button>`:''}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
+    ${c.deletedAt?`<button class="ghost" onclick="restoreCourse('${c.id}')">Restore</button>`:`<button class="bad" onclick="confirmDelCourse('${c.id}')">Delete</button>`}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
    <input id="cname-${c.id}" value="${esc(c.name)}" placeholder="Course name">
    <input id="cprice-${c.id}" type="number" value="${c.price}" placeholder="Price (taka)">
    <input id="coldp-${c.id}" type="number" value="${c.oldPrice||''}" placeholder="Old price (taka, optional)">
@@ -340,8 +345,9 @@ async function loadCourses(){try{const j=await api('/api/admin/courses');allCour
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
    <button class="ghost" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button></div>`).join('')
    :'<p>No courses yet.</p>';
-  $('lCourse').innerHTML=allCourses.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
- $('vCourse').innerHTML=allCourses.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
+  const active=allCourses.filter(c=>!c.deletedAt);
+  $('lCourse').innerHTML=active.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+ $('vCourse').innerHTML=active.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('gCourse').innerHTML=$('vCourse').innerHTML;
   renderUsers();
  }catch(e){$('cErr').textContent=e.message;}}
@@ -363,8 +369,12 @@ async function addCourse(){try{$('cErr').textContent='';
   $('cDesc').value='';$('cName').value='';$('cPrice').value='';$('cOldPrice').value='';$('cBkash').value='';$('cNagad').value='';$('cCover').value='';newCoverData='';$('cCoverPreview').style.display='none';
   $('cErr').textContent='Course added.';loadCourses();
  }catch(e){$('cErr').textContent=e.message;}}
-async function delCourse(id){await api('/api/admin/courses/delete',{method:'POST',
-  body:JSON.stringify({id})});loadCourses();}
+function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
+ if(confirm('Delete "'+c.name+'" from the app?\n\nStudents will no longer see, buy or open it. Buyers: '+(c.buyers||0)+', proof pending: '+(c.proofPending||0)+'.\nEnrollments, payment proofs and lessons stay safe in admin. You can Restore it later.'))delCourse(id);}
+async function delCourse(id){try{await api('/api/admin/courses/delete',{method:'POST',
+  body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
+async function restoreCourse(id){try{await api('/api/admin/courses/restore',{method:'POST',
+  body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();}catch(e){alert(e.message);}}
 const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
 function catOf(u){ if(u.blocked)return'blocked';
   if(u.status==='approved')return'approved';

@@ -78,7 +78,7 @@ db.home={servicesVideoUrl:'',accountVideoUrl:'',buyVideoUrl:'',servicesVideoFile
 if(!db.home.liveClass) db.home.liveClass={title:'Live Class',time:'',link:'',note:''};
 const RAC_DESC='Video classes and notes for Refrigeration and Air Conditioning (RAC), Chapters 1 to 6. Every topic is explained with an animation video following the book figure, with a 10-mark answer note. Chapters 7 to 10 are coming soon.';
 db.courses.forEach(c=>{if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
-if(!Array.isArray(db.products)||!db.products.length) db.products=[
+if(!Array.isArray(db.products)) db.products=[
  {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
 if(!Array.isArray(db.productOrders)) db.productOrders=[];
@@ -522,12 +522,15 @@ const pubEnrollments = u => { const out={};
   db.courses.forEach(c=>{ const e=enrollment(u,c.id);
     out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,activationCode:e.activationCode||null}; });
   return out; };
-const pubCourse = (c,u) => ({id:c.id,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
+const activeCourses=()=>db.courses.filter(c=>!c.deletedAt);
+const activeProducts=()=>(db.products||[]).filter(pr=>!pr.deletedAt);
+const activeCourse=id=>db.courses.find(c=>c.id===id&&!c.deletedAt);
+const pubCourse = (c,u) => ({id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
   bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
   enrollment:u?pubEnrollments(u)[c.id]:undefined,
   buyers:Object.values(db.users).filter(x=>enrollment(x,c.id).status==='approved').length,
   proofPending:Object.values(db.users).filter(x=>['proof_pending','code_pending'].includes(enrollment(x,c.id).status)).length});
-const pubProduct = pr => ({id:pr.id,name:(pr.id==='schooling-genji'?'Schooling Logo Jersey':pr.name),description:(pr.id==='schooling-genji'?'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.':(pr.description||'')),price:pr.price,oldPrice:pr.oldPrice||null,
+const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.updatedAt||pr.createdAt||null,name:(pr.id==='schooling-genji'?'Schooling Logo Jersey':pr.name),description:(pr.id==='schooling-genji'?'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.':(pr.description||'')),price:pr.price,oldPrice:pr.oldPrice||null,
   bkash:pr.bkash||'',nagad:pr.nagad||'',photo:pr.photo||((pr.id==='schooling-jersey'||pr.id==='schooling-genji')?'img/product-jersey.jpg':'img/product-book.jpg'),createdAt:pr.createdAt,
   orders:db.productOrders.filter(o=>o.productId===pr.id).length});
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
@@ -680,10 +683,10 @@ const server = http.createServer(async (req,res)=>{
     if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
       return send(res,403,{error:DEVICE_MSG});
     if (p==='/api/me'){ if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      return send(res,200,{user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))}); }
+      return send(res,200,{user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))}); }
     if (p==='/api/courses' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      return send(res,200,{courses:db.courses.map(c=>pubCourse(c,me)),user:pubUser(me)}); }
+      return send(res,200,{courses:activeCourses().map(c=>pubCourse(c,me)),user:pubUser(me)}); }
     if (p==='/api/profile' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const pr=me.profile||{};
@@ -715,7 +718,7 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/proof' && req.method==='POST'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const {image,courseId}=await body(req, 12*1024*1024);
-      const course=db.courses.find(c=>c.id===(courseId||'rac'));
+      const course=activeCourse(courseId||'rac');
       if(!course) return send(res,404,{error:'Course not found.'});
       const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
       if(!m||image.length>11*1024*1024) return send(res,400,{error:'Please upload an image under 8MB.'});
@@ -726,12 +729,12 @@ const server = http.createServer(async (req,res)=>{
       if(e.status!=='approved') e.status='proof_pending';
       syncLegacy(me);
       logActivity('proof',me.email,me.email+' sent payment proof for '+course.name+'.'); save(); notify('Schooling: payment proof received', me.email+' sent payment proof for '+course.name+'. Please approve from the admin panel.');
-      return send(res,200,{ok:true,user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
+      return send(res,200,{ok:true,user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))});
     }
     if (p==='/api/product-proof' && req.method==='POST'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const {image,productId}=await body(req, 12*1024*1024);
-      const product=db.products.find(x=>x.id===productId);
+      const product=(db.products||[]).find(x=>x.id===productId&&!x.deletedAt);
       if(!product) return send(res,404,{error:'Product not found.'});
       const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
       if(!m||image.length>11*1024*1024) return send(res,400,{error:'Please upload an image under 8MB.'});
@@ -756,7 +759,7 @@ const server = http.createServer(async (req,res)=>{
       // One code = one account only.
       if(rec.usedBy && rec.usedBy!==me.email)
         return send(res,409,{error:'This activation code has already been used by another account.'});
-      const course=db.courses.find(c=>c.id===rec.courseId);
+      const course=activeCourse(rec.courseId);
       if(!course) return send(res,404,{error:'Course not found.'});
       const e=enrollment(me,rec.courseId);
       if(!rec.usedBy){ rec.usedBy=me.email; rec.usedAt=new Date().toISOString(); logActivity('code',me.email,me.email+' redeemed an activation code for '+(db.courses.find(c=>c.id===rec.courseId)||{}).name+'.'); }
@@ -767,7 +770,7 @@ const server = http.createServer(async (req,res)=>{
       notify('Schooling: activation code used', me.email+' used an activation code for '+course.name+'. Pending your approval in the admin panel.');
       return send(res,200,{ok:true,pending:e.status!=='approved',
         message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Teacher approves.',
-        user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
+        user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))});
     }
 
     // ---- Notices (Teacher announcements) ----
@@ -844,7 +847,7 @@ const server = http.createServer(async (req,res)=>{
       const hv=k=>db.home[k+'VideoFile']?('/api/promo-file/'+k):(db.home[k+'VideoUrl']||'');
       return send(res,200,{teachers:db.teachers,
         home:{servicesVideo:hv('services'),buyVideo:hv('buy'),liveClass:db.home.liveClass},
-        courses:db.courses.map(c=>pubCourse(c,me)),products:db.products.map(pubProduct),user:pubUser(me),
+        courses:activeCourses().map(c=>pubCourse(c,me)),products:activeProducts().map(pubProduct),user:pubUser(me),
         settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}}); }
     if (p.startsWith('/api/promo-file/')){
       if(!me||me.blocked) return send(res,403,{error:'locked'});
@@ -860,13 +863,13 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/videos' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const cid=url.searchParams.get('courseId')||'rac';
-      if(enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      if(!activeCourse(cid)||enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
       return send(res,200,{videos:db.videos.filter(v=>(v.courseId||'rac')===cid)
         .map(v=>({id:v.id,title:v.title,courseId:v.courseId||'rac',url:v.url||('/api/video-file/'+v.id),createdAt:v.createdAt}))});
     }
     if (p.startsWith('/api/video-file/')){
       const v=db.videos.find(x=>x.id===p.split('/').pop());
-      if(!me||me.blocked||!v||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      if(!me||me.blocked||!v||!activeCourse(v.courseId||'rac')||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
       if(!v||!v.file) return send(res,404,{error:'not found'});
       const fp=await ensureFile('videos',v.file); if(!fp) return send(res,404,{error:'not found'});
       const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
@@ -875,7 +878,7 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/lessons' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const cid=url.searchParams.get('courseId')||'rac';
-      if(enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      if(!activeCourse(cid)||enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
       return send(res,200,{lessons:db.lessons.filter(l=>(l.courseId||'rac')===cid)
         .map(l=>({id:l.id,title:l.title,chapter:l.chapter,courseId:l.courseId||'rac',
           url:l.url||(l.file?'/api/lesson-video/'+l.id:''),
@@ -883,7 +886,7 @@ const server = http.createServer(async (req,res)=>{
     }
     if (p.startsWith('/api/lesson-video/')||p.startsWith('/api/lesson-note/')){
       const parts=p.split('/'); const l=db.lessons.find(x=>x.id===parts[3]);
-      if(!me||me.blocked||!l||enrollment(me,l.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      if(!me||me.blocked||!l||!activeCourse(l.courseId||'rac')||enrollment(me,l.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
       let file,type;
       if(p.startsWith('/api/lesson-video/')){file=l.file;type=file&&file.endsWith('.webm')?'video/webm':'video/mp4';}
       else if(parts[4]==='pdf'){file=l.notePdf;type='application/pdf';}
@@ -1007,10 +1010,19 @@ const server = http.createServer(async (req,res)=>{
       }
       if (p==='/api/admin/courses/delete' && req.method==='POST'){
         const {id}=await body(req);
-        if(id==='rac') return send(res,400,{error:'The RAC course cannot be deleted.'});
-        const i=db.courses.findIndex(c=>c.id===id);
-        if(i<0) return send(res,404,{error:'Course not found.'});
-        db.courses.splice(i,1); save(); return send(res,200,{ok:true});
+        const c=db.courses.find(x=>x.id===id);
+        if(!c) return send(res,404,{error:'Course not found.'});
+        if(!c.deletedAt){ c.deletedAt=new Date().toISOString(); c.updatedAt=c.deletedAt;
+          logActivity('course','admin','Course deleted from app (enrollments kept): '+c.name); save(); }
+        return send(res,200,{ok:true,course:pubCourse(c)});
+      }
+      if (p==='/api/admin/courses/restore' && req.method==='POST'){
+        const {id}=await body(req);
+        const c=db.courses.find(x=>x.id===id);
+        if(!c) return send(res,404,{error:'Course not found.'});
+        c.deletedAt=null; c.updatedAt=new Date().toISOString();
+        logActivity('course','admin','Course restored in app: '+c.name); save();
+        return send(res,200,{ok:true,course:pubCourse(c)});
       }
       if (p==='/api/admin/proof'){
         const u=db.users[url.searchParams.get('email')||''];
@@ -1138,13 +1150,21 @@ const server = http.createServer(async (req,res)=>{
           price:Math.max(0,parseInt(b.price)||0),oldPrice:b.oldPrice?Math.max(0,parseInt(b.oldPrice)||0):null,
           bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60)};
         if(b.id){const pr=db.products.find(x=>x.id===b.id); if(!pr) return send(res,404,{error:'Product not found.'});
-          Object.assign(pr,data); if(photo)pr.photo=photo;}
+          Object.assign(pr,data,{updatedAt:new Date().toISOString()}); if(photo)pr.photo=photo;}
         else db.products.push({id:'p'+crypto.randomBytes(5).toString('hex'),...data,photo:photo||'',createdAt:new Date().toISOString()});
         save(); return send(res,200,{products:db.products.map(pubProduct)}); }
       if (p==='/api/admin/products/delete' && req.method==='POST'){
-        const {id}=await body(req); const i=db.products.findIndex(x=>x.id===id);
-        if(i<0) return send(res,404,{error:'Product not found.'});
-        db.products.splice(i,1); save(); return send(res,200,{ok:true}); }
+        const {id}=await body(req); const pr=db.products.find(x=>x.id===id);
+        if(!pr) return send(res,404,{error:'Product not found.'});
+        if(!pr.deletedAt){ pr.deletedAt=new Date().toISOString(); pr.updatedAt=pr.deletedAt;
+          logActivity('product','admin','Product deleted from app (orders kept): '+pr.name); save(); }
+        return send(res,200,{ok:true,product:pubProduct(pr)}); }
+      if (p==='/api/admin/products/restore' && req.method==='POST'){
+        const {id}=await body(req); const pr=db.products.find(x=>x.id===id);
+        if(!pr) return send(res,404,{error:'Product not found.'});
+        pr.deletedAt=null; pr.updatedAt=new Date().toISOString();
+        logActivity('product','admin','Product restored in app: '+pr.name); save();
+        return send(res,200,{ok:true,product:pubProduct(pr)}); }
       if (p==='/api/admin/product-proof'){
         const o=db.productOrders.find(x=>x.id===url.searchParams.get('id'));
         if(!o||!o.proofFile) return send(res,404,{error:'No proof found'});
