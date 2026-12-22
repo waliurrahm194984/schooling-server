@@ -430,7 +430,7 @@ function secHeaders(req){
   const origin=req&&req.headers&&req.headers.origin;
   if(origin&&ALLOWED_ORIGINS.has(origin)){
     h['Access-Control-Allow-Origin']=origin; h['Vary']='Origin';
-    h['Access-Control-Allow-Headers']='Content-Type,Authorization,X-Device-Id';
+    h['Access-Control-Allow-Headers']='Content-Type,Authorization,X-Device-Id,X-Device-Name';
     h['Access-Control-Allow-Methods']='GET,POST,PUT,DELETE,OPTIONS';
     h['Access-Control-Max-Age']='600';
   }
