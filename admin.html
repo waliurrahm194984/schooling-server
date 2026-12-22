@@ -85,7 +85,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Teacher cards shown on the app Home screen, sliding left-right. Add photo, name, introduction and where the teacher studied.</p>
 <input id="tName" placeholder="Teacher name">
 <textarea id="tIntro" rows="2" placeholder="Teacher introduction"></textarea>
-<input id="tStudied" placeholder="Studied at, e.g. DUET">
+<input id="tStudied" placeholder="Studied at, e.g. University name">
 <label>Teacher photo <input id="tPhoto" type="file" accept="image/*"></label>
 <img id="tPhotoPreview" style="display:none;max-width:220px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="saveTeacher()">Add Teacher</button>
@@ -131,7 +131,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <input id="gName" placeholder="Student name">
 <select id="gCourse" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px"></select>
 <input id="gPrefix" placeholder="Prefix, e.g. RAC">
-<input id="gSuffix" placeholder="Suffix, e.g. WALIUR">
+<input id="gSuffix" placeholder="Suffix, e.g. TEACHER">
 <button class="big" onclick="genCode()">Generate Code</button>
 <div class="err" id="gErr"></div><div id="gResult"></div><div id="gList"></div></div>
 <div class="card"><h2>Help Messages <span class="unread" id="helpUnread" style="display:none"></span></h2>
@@ -278,7 +278,7 @@ document.addEventListener('change',e=>{if(e.target.id==='tPhoto'&&e.target.files
  readImg(e.target.files[0],d=>{teacherPhotoData=d;$('tPhotoPreview').src=d;$('tPhotoPreview').style.display='block';});});
 async function loadTeachers(){try{const j=await api('/api/admin/teachers');allTeachers=j.teachers||[];
  $('tList').innerHTML=allTeachers.map(t=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
-  ${t.photo?`<img src="${t.photo}" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block">`:'<div style="font-size:44px">🎓</div>'}
+  ${t.photo?`<img src="${esc(t.photo)}" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block">`:'<div style="font-size:44px">🎓</div>'}
   <p><b>${esc(t.name)}</b><br>${esc(t.intro||'')}<br><b>${esc(t.studiedAt||'')}</b></p>
   <button class="ghost" onclick="editTeacher('${t.id}')">Edit</button>
   <button class="bad" onclick="if(confirm('Delete this teacher?'))delTeacher('${t.id}')">Delete</button></div>`).join('')||'<p>No teachers yet.</p>';
@@ -329,7 +329,7 @@ async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
 async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];
   $('cList').innerHTML=allCourses.length?'<h3>All courses</h3>'+allCourses.map(c=>
-   `<div style="margin:12px 0"><img src="${c.cover||''}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b><br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
+   `<div style="margin:12px 0"><img src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b><br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
     ${c.id!=='rac'?`<button class="bad" onclick="if(confirm('Delete this course?'))delCourse('${c.id}')">Delete</button>`:''}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
    <input id="cname-${c.id}" value="${esc(c.name)}" placeholder="Course name">
@@ -390,7 +390,7 @@ function renderUsers(){
   if(!users.length){$('users').innerHTML='No students in this tab yet.';return;}
   $('users').innerHTML='<table><tr><th>Student</th><th>Phone / Contact</th><th>Sign up / Device</th><th>Courses / Payment Proof</th><th>Action</th></tr>'+
    users.map(u=>{const p=u.profile||{};return `<tr>
-   <td>${p.photo?`<img class="avatar" src="${p.photo}" alt="profile">`:''}
+   <td>${p.photo?`<img class="avatar" src="${esc(p.photo)}" alt="profile">`:''}
    <span class="lbl">Name</span><br><b>${esc(p.name||'—')}</b><br>
    <span class="lbl">Board Roll</span><br>${esc(p.boardRoll||'—')}<br>
    <span class="lbl">Gmail</span><br>${esc(u.email)}<br>${u.verified===false?'<span class="badge rejected">Unverified Gmail</span>':'<span class="badge approved">Verified Gmail</span>'}</td>
@@ -430,7 +430,7 @@ let allCodes=[];
 async function loadCodes(){try{const j=await api('/api/admin/codes');
   allCodes=j.codes||[];
   if(j.settings){if(!$('gPrefix').value)$('gPrefix').value=j.settings.prefix||'RAC';
-    if(!$('gSuffix').value)$('gSuffix').value=j.settings.suffix||'WALIUR';}
+    if(!$('gSuffix').value)$('gSuffix').value=j.settings.suffix||'TEACHER';}
   $('gList').innerHTML=allCodes.length?'<h3>Generated codes</h3><table><tr><th>Code</th><th>Student</th><th>Course</th><th>Created</th><th>Status</th><th>Used By</th><th></th></tr>'+
    allCodes.map(c=>`<tr><td><b>${esc(c.code)}</b></td><td>${esc(c.studentName)}</td>
     <td>${esc((allCourses.find(x=>x.id===c.courseId)||{}).name||c.courseId)}</td>

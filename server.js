@@ -135,8 +135,25 @@ function safeFileName(file){
 // Write a file locally AND to durable storage. Throws if the durable upload
 // fails, so the API never tells a student "document received" when the
 // document would vanish on the next deploy.
+function httpErr(status,msg){const e=new Error(msg);e.status=status;e.publicMsg=msg;return e;}
+function magicOk(file,buf){
+  const ext=path.extname(file).toLowerCase();
+  if(!buf||buf.length<12) return false;
+  if(ext==='.jpg'||ext==='.jpeg') return buf[0]===0xff&&buf[1]===0xd8&&buf[2]===0xff;
+  if(ext==='.png') return buf.subarray(0,8).equals(Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]));
+  if(ext==='.webp') return buf.subarray(0,4).toString()==='RIFF'&&buf.subarray(8,12).toString()==='WEBP';
+  if(ext==='.mp4'||ext==='.m4a') return buf.subarray(4,8).toString()==='ftyp';
+  if(ext==='.webm'||ext==='.ogg') return ext==='.webm'?(buf[0]===0x1a&&buf[1]===0x45&&buf[2]===0xdf&&buf[3]===0xa3):buf.subarray(0,4).toString()==='OggS';
+  if(ext==='.mp3') return buf.subarray(0,3).toString()==='ID3'||(buf[0]===0xff&&(buf[1]&0xe0)===0xe0);
+  if(ext==='.wav') return buf.subarray(0,4).toString()==='RIFF'&&buf.subarray(8,12).toString()==='WAVE';
+  if(ext==='.pdf') return buf.subarray(0,5).toString()==='%PDF-';
+  return false;
+}
 async function storeFile(kind, file, buf){
   file = safeFileName(file);
+  if(!Buffer.isBuffer(buf)||!buf.length) throw httpErr(400,'Uploaded file is empty.');
+  if(buf.length > 49*1024*1024) throw httpErr(400,'File is too large (max 49MB). Please upload a smaller file or use a video URL.');
+  if(!magicOk(file,buf)) throw httpErr(400,'Uploaded file type does not match its contents. Please upload a valid file.');
   if(DURABLE && buf.length > 49*1024*1024)
     throw new Error('File is too large for durable storage (max 49MB). Please upload a smaller file or use a video URL.');
   fs.writeFileSync(path.join(DATA_DIR,kind,file), buf);
@@ -219,19 +236,29 @@ const ADMIN_PASSWORD_ENV = process.env.ADMIN_PASSWORD || '';
 // Fallback admin credential: salted scrypt hash only (env ADMIN_PASSWORD overrides).
 const EMBEDDED_ADMIN_HASH = '36502df26657eb37efb26295415eaf4d:9afaa614f73466f5e5abbb6396083cf75f67a956df9812b5bb19e1428f45b36f0cc60bba19d6c3c6b58a081a65ae76f505c44e0fba5fa2882b8233045c6c6f8c';
 const SECRET = process.env.TOKEN_SECRET || crypto.createHash('sha256').update('rac:'+(ADMIN_PASSWORD_ENV||EMBEDDED_ADMIN_HASH)).digest('hex');
-function checkAdminPassword(pw){ return ADMIN_PASSWORD_ENV ? pw===ADMIN_PASSWORD_ENV : checkPw(pw, EMBEDDED_ADMIN_HASH); }
+function checkAdminPassword(pw){ pw=String(pw||''); if(!pw||pw.length>128) return false;
+  if(ADMIN_PASSWORD_ENV){ const a=Buffer.from(pw),b=Buffer.from(ADMIN_PASSWORD_ENV);
+    return a.length===b.length&&crypto.timingSafeEqual(a,b); }
+  return checkPw(pw, EMBEDDED_ADMIN_HASH); }
 const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
 
 const b64u = b => Buffer.from(b).toString('base64url');
-function sign(payload){ const p=b64u(JSON.stringify({...payload, exp:Date.now()+365*864e5}));
+function sign(payload){ const now=Date.now();
+  const life=payload.admin?12*3600e3:90*864e5;
+  const p=b64u(JSON.stringify({...payload, iat:now, exp:now+life}));
   const s=crypto.createHmac('sha256',SECRET).update(p).digest('base64url'); return p+'.'+s; }
 function verify(tok){ if(!tok) return null; const [p,s]=String(tok).split('.'); if(!p||!s) return null;
   const exp=crypto.createHmac('sha256',SECRET).update(p).digest('base64url');
   if (s.length!==exp.length || !crypto.timingSafeEqual(Buffer.from(s),Buffer.from(exp))) return null;
-  try{ const o=JSON.parse(Buffer.from(p,'base64url')); return o.exp>Date.now()?o:null; }catch(e){return null;} }
-function hashPw(pw){ const salt=crypto.randomBytes(16).toString('hex');
+  try{ const o=JSON.parse(Buffer.from(p,'base64url'));
+    const now=Date.now(); if(!o.exp||o.exp<=now) return null;
+    const iat=o.iat||(o.exp-365*864e5); // legacy tokens: infer issue time
+    const maxAge=o.admin?12*3600e3:90*864e5;
+    return (now-iat<=maxAge)?o:null; }catch(e){return null;} }
+function hashPw(pw){ pw=String(pw||'').slice(0,128); const salt=crypto.randomBytes(16).toString('hex');
   return salt+':'+crypto.scryptSync(pw,salt,64).toString('hex'); }
-function checkPw(pw,stored){ const [salt,h]=String(stored).split(':'); if(!salt||!h) return false;
+function checkPw(pw,stored){ pw=String(pw||''); if(!pw||pw.length>128) return false;
+  const [salt,h]=String(stored||'').split(':'); if(!salt||!h||!/^[0-9a-f]+$/i.test(h)) return false;
   const c=crypto.scryptSync(pw,salt,64).toString('hex');
   return c.length===h.length && crypto.timingSafeEqual(Buffer.from(c),Buffer.from(h)); }
 
@@ -359,14 +386,82 @@ function sendSmtpTo(toAddr, subject, text, html){
 }
 
 // ---- http helpers ----
+const ALLOWED_ORIGINS=new Set(['https://appassets.androidplatform.net',
+  'https://schooling-lw92.onrender.com','http://localhost:3000','http://127.0.0.1:3000']);
+function secHeaders(req){
+  const h={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+    'Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(),microphone=(self),geolocation=()',
+    'Cross-Origin-Resource-Policy':'cross-origin',
+    'Strict-Transport-Security':'max-age=31536000; includeSubDomains'};
+  const origin=req&&req.headers&&req.headers.origin;
+  if(origin&&ALLOWED_ORIGINS.has(origin)){
+    h['Access-Control-Allow-Origin']=origin; h['Vary']='Origin';
+    h['Access-Control-Allow-Headers']='Content-Type,Authorization,X-Device-Id';
+    h['Access-Control-Allow-Methods']='GET,POST,PUT,DELETE,OPTIONS';
+    h['Access-Control-Max-Age']='600';
+  }
+  return h;
+}
 function send(res, code, obj){ const b=JSON.stringify(obj);
-  res.writeHead(code,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*',
-    'Access-Control-Allow-Headers':'Content-Type,Authorization,X-Device-Id','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache'});
+  res.writeHead(code,{'Content-Type':'application/json',...secHeaders(res._req),
+    'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache'});
   res.end(b); }
-function body(req, limit=8*1024*1024){ return new Promise((resolve,reject)=>{
+// In-memory rate limiter (single Render instance). Keyed by IP + bucket.
+const rateBuckets=new Map();
+function clientIp(req){
+  const xff=String((req.headers&&req.headers['x-forwarded-for'])||'').split(',')[0].trim();
+  return xff||(req.socket&&req.socket.remoteAddress)||'unknown';
+}
+function rateOk(req,bucket,limit,windowMs,extra){
+  const now=Date.now(), key=bucket+':'+clientIp(req)+(extra?':'+extra:'');
+  let arr=(rateBuckets.get(key)||[]).filter(t=>now-t<windowMs);
+  if(arr.length>=limit){ rateBuckets.set(key,arr); return false; }
+  arr.push(now); rateBuckets.set(key,arr);
+  if(rateBuckets.size>5000){ for(const [k,v] of rateBuckets) if(!v.length||now-v[v.length-1]>3600e3) rateBuckets.delete(k); }
+  return true;
+}
+function parseRange(range,size){
+  if(!range||!/^bytes=/.test(range)) return null;
+  const spec=range.slice(6).trim();
+  if(spec.includes(',')) return 'invalid';
+  const [a,b]=spec.split('-',2);
+  let start,end;
+  if(a===''){ const suffix=parseInt(b,10);
+    if(!Number.isFinite(suffix)||suffix<=0) return 'invalid';
+    start=Math.max(0,size-suffix); end=size-1;
+  } else { start=parseInt(a,10); end=b===''?size-1:parseInt(b,10);
+    if(!Number.isFinite(start)||!Number.isFinite(end)||start<0) return 'invalid';
+    end=Math.min(end,size-1);
+  }
+  if(start>=size||end<start) return 'invalid';
+  return {start,end};
+}
+function streamFile(req,res,fp,type,cacheControl){
+  const st=fs.statSync(fp);
+  const base={...secHeaders(req),'Content-Type':type,'Accept-Ranges':'bytes',
+    'Cache-Control':cacheControl||'private, max-age=86400',
+    'Content-Disposition':'inline'};
+  const range=parseRange(req.headers.range,st.size);
+  if(range==='invalid'){
+    res.writeHead(416,{...base,'Content-Range':'bytes */'+st.size}); return res.end(); }
+  if(range){
+    res.writeHead(206,{...base,'Content-Range':`bytes ${range.start}-${range.end}/${st.size}`,
+      'Content-Length':range.end-range.start+1});
+    return fs.createReadStream(fp,{start:range.start,end:range.end,highWaterMark:262144}).pipe(res);
+  }
+  res.writeHead(200,{...base,'Content-Length':st.size});
+  return fs.createReadStream(fp,{highWaterMark:262144}).pipe(res);
+}
+function body(req, limit=2*1024*1024){ return new Promise((resolve,reject)=>{
+  const ct=String(req.headers['content-type']||'').toLowerCase();
+  const badType=!ct.startsWith('application/json'); let tooLarge=false;
   let n=0; const chunks=[];
-  req.on('data',c=>{ n+=c.length; if(n>limit){reject(new Error('too large'));req.destroy();} else chunks.push(c); });
-  req.on('end',()=>{ try{resolve(chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{});}catch(e){reject(e);} });
+  req.on('data',c=>{ n+=c.length; if(n>limit){tooLarge=true;chunks.length=0;} else if(!badType) chunks.push(c); });
+  req.on('end',()=>{ if(badType) return reject(httpErr(415,'Please send JSON data.'));
+    if(tooLarge) return reject(httpErr(413,'Uploaded data is too large.'));
+    try{ const v=chunks.length?JSON.parse(Buffer.concat(chunks).toString()):{};
+      if(!v||typeof v!=='object'||Array.isArray(v)) return reject(httpErr(400,'Invalid data.'));
+      resolve(v); }catch(e){reject(httpErr(400,'Invalid data.'));} });
   req.on('error',reject); }); }
 function normalizePhone(v){ let x=String(v||'').replace(/[\s\-()]/g,'');
   if(x.startsWith('+880')) x='0'+x.slice(4);
@@ -398,7 +493,7 @@ function issueVerifyCode(u){
     .then(ok=>{if(!ok)relay('mail provider not configured');})
     .catch(e=>{console.log('verify mail failed',e.message);relay('mail failed: '+e.message);});
   else relay('mail provider not configured');
-  notify('Schooling: verification code', u.email+' verification code: '+code+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
+  notify('Schooling: verification code', u.email+' verification code sent'+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
   return code;
 }
 function issueResetCode(u){
@@ -412,7 +507,7 @@ function issueResetCode(u){
     .then(ok=>{if(!ok)relay('mail provider not configured');})
     .catch(e=>{console.log('reset mail failed',e.message);relay('mail failed: '+e.message);});
   else relay('mail provider not configured');
-  notify('Schooling: password reset code', u.email+' password reset code: '+code+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
+  notify('Schooling: password reset code', u.email+' password reset code sent'+(hasProvider?' (sent by email; if it fails, code is in admin Updates)':' (no mail provider, relay to student)'));
   return code;
 }
 const pubProfile = u => { const p=u.profile||{};
@@ -445,8 +540,16 @@ const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.created
 const pubMsg = m => ({id:m.id,from:m.from,type:m.type||'text',text:m.text||'',
   image:m.image||null,voiceId:m.voiceFile?m.id:null,at:m.at});
 const server = http.createServer(async (req,res)=>{
+  res._req=req;
   const url = new URL(req.url, 'http://x'); const p = url.pathname;
-  if (req.method==='OPTIONS'){ send(res,204,{}); return; }
+  if (req.method==='OPTIONS'){
+    const origin=req.headers.origin;
+    if(origin&&!ALLOWED_ORIGINS.has(origin)){ send(res,403,{error:'Origin not allowed.'}); return; }
+    send(res,204,{}); return; }
+  if(!['GET','POST','PUT','DELETE','HEAD'].includes(req.method))
+    return send(res,405,{error:'Method not allowed.'});
+  if(p.startsWith('/api/')&&!rateOk(req,'global',600,60000))
+    return send(res,429,{error:'Too many requests. Please wait a minute and try again.'});
   // App control (admin toggles, persisted in durable state): Maintenance
   // blocks student API with 503 + message (app shows maintenance screen;
   // old app versions just show the message). Admin, health and app-status
@@ -461,12 +564,14 @@ const server = http.createServer(async (req,res)=>{
   try{
     if (p==='/api/app-status') return send(res,200,{maintenance:!!ac.maintenance,
       message:ac.maintenanceMessage||'',slowMode:!!ac.slowMode,slowDelayMs:ac.slowDelayMs||2000});
-    if (p==='/api/health') return send(res,200,{ok:true,users:Object.keys(db.users).length,videos:db.videos.length,storage:storageState.mode,durable:DURABLE,lastSavedAt:storageState.lastSavedAt,storageError:storageState.lastError});
-    if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html'}); return res.end('<h2>Schooling server is running.</h2><p>Admin: <a href="/admin">/admin</a></p>'); }
-    if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
+    if (p==='/api/health') return send(res,200,{ok:true,storage:storageState.mode,durable:DURABLE});
+    if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html',...secHeaders(req)}); return res.end('<h2>Schooling server is running.</h2>'); }
+    if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
+      'Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
 
     if (p==='/api/signup' && req.method==='POST'){
+      if(!rateOk(req,'signup',10,3600e3)) return send(res,429,{error:'Too many sign-up attempts. Please try again later.'});
       const {name,boardRoll,email,phone,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId}=await body(req);
       const em=String(email||'').trim().toLowerCase();
       const nm=String(name||'').trim().slice(0,80);
@@ -479,7 +584,7 @@ const server = http.createServer(async (req,res)=>{
       if(confirm!=null && confirm!==password)
         return send(res,400,{error:'Password and Re-Password do not match, please check again.'});
       const gp=gmailProblem(em); if(gp) return send(res,400,{error:gp});
-      if(!password||password.length<6) return send(res,400,{error:'Password must be at least 6 characters.'});
+      if(!password||typeof password!=='string'||password.length<6||password.length>128) return send(res,400,{error:'Password must be 6 to 128 characters.'});
       // One Gmail = one account, even with a different password.
       if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
       const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
@@ -524,6 +629,8 @@ const server = http.createServer(async (req,res)=>{
     }
     if (p==='/api/forgot-password' && req.method==='POST'){
       const {email}=await body(req);
+      if(!rateOk(req,'forgot',10,3600e3,String(email||'').toLowerCase().slice(0,80)))
+        return send(res,429,{error:'Too many requests. Please try again later.'});
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       const msg='If this Gmail has a Schooling account, a 6-digit code was sent to the Gmail. Check inbox and Spam. If it does not arrive, contact admin.';
       if(!u||u.blocked) return send(res,200,{message:msg});
@@ -536,7 +643,7 @@ const server = http.createServer(async (req,res)=>{
       const {email,code,newPassword}=await body(req);
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       if(!u||u.blocked) return send(res,401,{error:'Wrong code, please check again.'});
-      if(!newPassword||newPassword.length<6) return send(res,400,{error:'Password must be at least 6 characters.'});
+      if(!newPassword||typeof newPassword!=='string'||newPassword.length<6||newPassword.length>128) return send(res,400,{error:'Password must be 6 to 128 characters.'});
       if(!u.resetExpires||Date.now()>u.resetExpires) return send(res,400,{error:'Code expired. Tap Resend Code to get a new code.'});
       u.resetAttempts=(u.resetAttempts||0)+1;
       if(u.resetAttempts>5){u.resetExpires=0;save();return send(res,429,{error:'Too many wrong codes. Tap Resend Code.'});}
@@ -548,6 +655,8 @@ const server = http.createServer(async (req,res)=>{
     }
     if (p==='/api/login' && req.method==='POST'){
       const {email,password,deviceId}=await body(req);
+      if(!rateOk(req,'login',30,15*60e3,String(email||'').toLowerCase().slice(0,80)))
+        return send(res,429,{error:'Too many login attempts. Please wait and try again.'});
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       // Blocked users also see "Wrong password"; the block is never revealed.
       if(!u || u.blocked || !checkPw(password||'', u.passHash))
@@ -609,7 +718,7 @@ const server = http.createServer(async (req,res)=>{
       const course=db.courses.find(c=>c.id===(courseId||'rac'));
       if(!course) return send(res,404,{error:'Course not found.'});
       const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
-      if(!m) return send(res,400,{error:'Please upload an image.'});
+      if(!m||image.length>11*1024*1024) return send(res,400,{error:'Please upload an image under 8MB.'});
       const file=Buffer.from(me.email).toString('base64url')+'-'+course.id+'.'+(m[1]==='jpeg'?'jpg':m[1]);
       await storeFile('proofs',file, Buffer.from(m[2],'base64'));
       const e=enrollment(me,course.id);
@@ -625,7 +734,7 @@ const server = http.createServer(async (req,res)=>{
       const product=db.products.find(x=>x.id===productId);
       if(!product) return send(res,404,{error:'Product not found.'});
       const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
-      if(!m) return send(res,400,{error:'Please upload an image.'});
+      if(!m||image.length>11*1024*1024) return send(res,400,{error:'Please upload an image under 8MB.'});
       const oid=crypto.randomBytes(6).toString('hex');
       const file='product-'+oid+'.'+(m[1]==='jpeg'?'jpg':m[1]);
       await storeFile('proofs',file, Buffer.from(m[2],'base64'));
@@ -638,6 +747,7 @@ const server = http.createServer(async (req,res)=>{
     }
     if (p==='/api/activate' && req.method==='POST'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      if(!rateOk(req,'activate',20,3600e3,me.email)) return send(res,429,{error:'Too many code attempts. Please try again later.'});
       const b=await body(req);
       const code=String(b.code||'').trim().toUpperCase();
       if(!code) return send(res,400,{error:'Please enter your activation code'});
@@ -649,12 +759,12 @@ const server = http.createServer(async (req,res)=>{
       const course=db.courses.find(c=>c.id===rec.courseId);
       if(!course) return send(res,404,{error:'Course not found.'});
       const e=enrollment(me,rec.courseId);
-      if(!rec.usedBy){ rec.usedBy=me.email; rec.usedAt=new Date().toISOString(); logActivity('code',me.email,me.email+' redeemed activation code '+code+' for '+(db.courses.find(c=>c.id===rec.courseId)||{}).name+'.'); }
+      if(!rec.usedBy){ rec.usedBy=me.email; rec.usedAt=new Date().toISOString(); logActivity('code',me.email,me.email+' redeemed an activation code for '+(db.courses.find(c=>c.id===rec.courseId)||{}).name+'.'); }
       e.activationCode=code;
       if(e.status==='approved'){ rec.status='approved'; rec.approvedAt=rec.approvedAt||new Date().toISOString(); }
       else { rec.status='used'; e.status='code_pending'; }
       syncLegacy(me); save();
-      notify('Schooling: activation code used', me.email+' used code '+code+' for '+course.name+'. Pending your approval in the admin panel.');
+      notify('Schooling: activation code used', me.email+' used an activation code for '+course.name+'. Pending your approval in the admin panel.');
       return send(res,200,{ok:true,pending:e.status!=='approved',
         message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Teacher approves.',
         user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
@@ -724,12 +834,9 @@ const server = http.createServer(async (req,res)=>{
         return send(res,403,{error:'locked'});
       const fp=await ensureFile('voice',m.voiceFile);
       if(!fp) return send(res,404,{error:'Voice message not found.'});
-      const st=fs.statSync(fp);
       const type=m.voiceFile.endsWith('.mp3')?'audio/mpeg':m.voiceFile.endsWith('.ogg')?'audio/ogg':
         m.voiceFile.endsWith('.m4a')?'audio/mp4':'audio/webm';
-      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes',
-        'Access-Control-Allow-Origin':'*'});
-      return fs.createReadStream(fp).pipe(res);
+      return streamFile(req,res,fp,type,'private, max-age=3600');
     }
 
     if (p==='/api/home' && req.method==='GET'){
@@ -744,13 +851,8 @@ const server = http.createServer(async (req,res)=>{
       const key=p.split('/').pop(); const file=db.home[key+'VideoFile'];
       if(!file) return send(res,404,{error:'not found'});
       const fp=await ensureFile('promo',file); if(!fp) return send(res,404,{error:'not found'});
-      const st=fs.statSync(fp); const range=req.headers.range;
       const type=file.endsWith('.webm')?'video/webm':'video/mp4';
-      if(range){const [a,b]=range.replace('bytes=','').split('-');const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
-        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
-        return fs.createReadStream(fp,{start,end}).pipe(res);}
-      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
-      return fs.createReadStream(fp).pipe(res); }
+      return streamFile(req,res,fp,type,'private, max-age=300'); }
     if (p==='/api/settings' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       return send(res,200,{settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}});
@@ -767,15 +869,8 @@ const server = http.createServer(async (req,res)=>{
       if(!me||me.blocked||!v||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
       if(!v||!v.file) return send(res,404,{error:'not found'});
       const fp=await ensureFile('videos',v.file); if(!fp) return send(res,404,{error:'not found'});
-      const st=fs.statSync(fp);
-      const range=req.headers.range; const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
-      if(range){ const [a,b]=range.replace('bytes=','').split('-');
-        const start=parseInt(a)||0, end=b?parseInt(b):st.size-1;
-        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,
-          'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
-        return fs.createReadStream(fp,{start,end}).pipe(res); }
-      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
-      return fs.createReadStream(fp).pipe(res);
+      const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
+      return streamFile(req,res,fp,type);
     }
     if (p==='/api/lessons' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -795,13 +890,7 @@ const server = http.createServer(async (req,res)=>{
       else{file=(l.noteFiles||[])[parseInt(parts[4])];type=file&&file.endsWith('.png')?'image/png':'image/jpeg';}
       if(!file) return send(res,404,{error:'not found'});
       const fp=await ensureFile('lessons',file); if(!fp) return send(res,404,{error:'not found'});
-      const st=fs.statSync(fp); const range=req.headers.range;
-      if(range&&type.startsWith('video')){const [a,b]=range.replace('bytes=','').split('-');
-        const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
-        res.writeHead(206,{'Content-Type':type,'Content-Range':`bytes ${start}-${end}/${st.size}`,'Accept-Ranges':'bytes','Content-Length':end-start+1,'Access-Control-Allow-Origin':'*'});
-        return fs.createReadStream(fp,{start,end}).pipe(res);}
-      res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes','Access-Control-Allow-Origin':'*'});
-      return fs.createReadStream(fp).pipe(res);
+      return streamFile(req,res,fp,type,type.startsWith('video')?'private, max-age=86400':'private, no-store');
     }
     if (p==='/api/suggestions' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -812,13 +901,11 @@ const server = http.createServer(async (req,res)=>{
       const id=p.split('/')[3]; const x=db.suggestions.find(v=>v.id===id);
       if(!me||me.blocked||!x||!x.file) return send(res,403,{error:'locked'});
       const fp=await ensureFile('suggestions',x.file); if(!fp) return send(res,404,{error:'not found'});
-      const st=fs.statSync(fp);
-      res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':st.size,
-        'Content-Disposition':'inline','Access-Control-Allow-Origin':'*'});
-      return fs.createReadStream(fp).pipe(res);
+      return streamFile(req,res,fp,'application/pdf','private, no-store');
     }
     // ---- admin ----
     if (p==='/api/admin/login' && req.method==='POST'){
+      if(!rateOk(req,'adminlogin',10,15*60e3)) return send(res,429,{error:'Too many attempts. Please wait and try again.'});
       const {password}=await body(req);
       if(!checkAdminPassword(password)) return send(res,401,{error:'Wrong password'});
       return send(res,200,{token:sign({admin:true})});
@@ -932,9 +1019,7 @@ const server = http.createServer(async (req,res)=>{
         if(!u||!e.proofFile) return send(res,404,{error:'No proof found'});
         const fp=await ensureFile('proofs',e.proofFile);
         if(!fp) return send(res,404,{error:'No proof found'});
-        res.writeHead(200,{'Content-Type':e.proofFile.endsWith('.png')?'image/png':'image/jpeg',
-          'Access-Control-Allow-Origin':'*'});
-        return fs.createReadStream(fp).pipe(res);
+        return streamFile(req,res,fp,e.proofFile.endsWith('.png')?'image/png':e.proofFile.endsWith('.webp')?'image/webp':'image/jpeg','private, no-store');
       }
       if (p==='/api/admin/action' && req.method==='POST'){
         const {email,action,courseId}=await body(req); const u=db.users[email];
@@ -1065,8 +1150,7 @@ const server = http.createServer(async (req,res)=>{
         if(!o||!o.proofFile) return send(res,404,{error:'No proof found'});
         const fp=await ensureFile('proofs',o.proofFile);
         if(!fp) return send(res,404,{error:'No proof found'});
-        res.writeHead(200,{'Content-Type':o.proofFile.endsWith('.png')?'image/png':'image/jpeg','Access-Control-Allow-Origin':'*'});
-        return fs.createReadStream(fp).pipe(res); }
+        return streamFile(req,res,fp,o.proofFile.endsWith('.png')?'image/png':o.proofFile.endsWith('.webp')?'image/webp':'image/jpeg','private, no-store'); }
       if (p==='/api/admin/teachers' && req.method==='GET')
         return send(res,200,{teachers:db.teachers});
       if (p==='/api/admin/teachers' && req.method==='POST'){
@@ -1102,9 +1186,11 @@ const server = http.createServer(async (req,res)=>{
             db.home[k+'VideoFile']=file; db.home[k+'VideoUrl']='';}
           if(b[k+'ClearVideo']){ if(db.home[k+'VideoFile']) await deleteFile('promo',db.home[k+'VideoFile']); db.home[k+'VideoFile']='';db.home[k+'VideoUrl']='';}
         }
-        if(b.liveClass) db.home.liveClass={title:String(b.liveClass.title||'Live Class').slice(0,160),
-          time:String(b.liveClass.time||'').slice(0,160),link:String(b.liveClass.link||'').slice(0,500),
-          note:String(b.liveClass.note||'').slice(0,1000)};
+        if(b.liveClass){ const lcLink=String(b.liveClass.link||'').trim().slice(0,500);
+          if(lcLink&&!/^https:\/\//.test(lcLink)) return send(res,400,{error:'Live class link must start with https://'});
+          db.home.liveClass={title:String(b.liveClass.title||'Live Class').slice(0,160),
+          time:String(b.liveClass.time||'').slice(0,160),link:lcLink,
+          note:String(b.liveClass.note||'').slice(0,1000)};}
         save(); return send(res,200,{home:db.home}); }
       if (p==='/api/admin/videos' && req.method==='GET')
         return send(res,200,{videos:db.videos});
@@ -1187,10 +1273,13 @@ const server = http.createServer(async (req,res)=>{
       }
     }
     return send(res,404,{error:'not found'});
-  }catch(e){ console.log('ERR',p,e.message); return send(res,500,{error:e.message}); }
+  }catch(e){ console.log('ERR',p,e.message);
+    if(e&&e.status&&e.publicMsg) return send(res,e.status,{error:e.publicMsg});
+    return send(res,500,{error:'Server problem, please try again later.'}); }
 });
 process.on('SIGTERM', async ()=>{ try{ await Promise.race([flushSave(), new Promise(r=>setTimeout(r,8000))]); }catch(e){} process.exit(0); });
-process.on('SIGINT', async ()=>{ try{ await flushSave(); }catch(e){} process.exit(0); });
+process.on('SIGINT', async ()=>{ try{ await flushSave(); }catch(e){} process.exit(0); });server.headersTimeout=20000; server.requestTimeout=180000; server.keepAliveTimeout=10000;
+
 initStorage()
   .then(()=>server.listen(PORT, ()=>console.log('Schooling server on port', PORT, '- storage:', storageState.mode)))
   .catch(e=>{ console.error('FATAL: durable storage init failed, refusing to start empty:', e.message); process.exit(1); });
