@@ -10,3 +10,29 @@ services:
         sync: false
       - key: ADMIN_EMAIL
         sync: false
+      - key: TOKEN_SECRET
+        sync: false
+      # Durable storage (see DURABLE-STORAGE-SETUP.md). Without these two,
+      # Render free wipes students/documents on every deploy.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        sync: false
+      - key: MAILJET_API_KEY
+        sync: false
+      - key: MAILJET_SECRET_KEY
+        sync: false
+      - key: MAILJET_SENDER
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      # AI Teacher chat (Gemini). Without GEMINI_API_KEY students get a
+      # fallback message and the teacher answers in Help. See AI-TEACHER-SETUP.md
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        sync: false
+      - key: AI_DAILY_LIMIT
+        sync: false

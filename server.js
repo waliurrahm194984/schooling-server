@@ -1,7 +1,13 @@
 // Schooling server — zero external dependencies, Node >= 18
 // Env: PORT, ADMIN_PASSWORD, ADMIN_EMAIL, TOKEN_SECRET,
-//      BREVO_API_KEY (preferred; Render free blocks SMTP), SMTP_HOST, SMTP_PORT,
-//      SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR
+//      SUPABASE_URL + SUPABASE_SERVICE_KEY (durable storage; without them the
+//      local DATA_DIR is ephemeral on Render free and data is lost on deploy),
+//      SUPABASE_BUCKET (default schooling-files),
+//      MAILJET_API_KEY, MAILJET_SECRET_KEY, MAILJET_SENDER,
+//      BREVO_API_KEY, SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM, DATA_DIR,
+//      GEMINI_API_KEY (AI Teacher chat; without it students get a fallback
+//      message and the teacher answers in Help), GEMINI_MODEL (optional,
+//      default gemini-2.5-flash), AI_DAILY_LIMIT (optional, default 30)
 const http = require('http'), fs = require('fs'), path = require('path'),
       crypto = require('crypto'), net = require('net'), tls = require('tls');
 
@@ -15,8 +21,38 @@ fs.mkdirSync(path.join(DATA_DIR, 'promo'), {recursive:true});
 fs.mkdirSync(path.join(DATA_DIR, 'lessons'), {recursive:true});
 fs.mkdirSync(path.join(DATA_DIR, 'suggestions'), {recursive:true});
 const DB_FILE = path.join(DATA_DIR, 'db.json');
+const FILE_KINDS = ['proofs','videos','voice','covers','promo','lessons','suggestions'];
+// ---- durable storage (Supabase Postgres + Storage via REST, no dependencies) ----
+// With SUPABASE_URL + SUPABASE_SERVICE_KEY set, the whole db state (accounts,
+// password hashes, enrollments, documents metadata, lessons, messages) lives
+// in Postgres table schooling_state and uploaded files live in a private
+// Storage bucket, so Render deploys/restarts and app updates cannot wipe
+// students. DATA_DIR becomes only a local cache. Without the env vars the
+// server falls back to local files (ephemeral on Render free: data lost).
+// If only one of the two env vars is set, or Supabase cannot be reached at
+// boot, the server refuses to start instead of silently starting empty and
+// overwriting good data. Setup: supabase-setup.sql + DURABLE-STORAGE-SETUP.md
+const SB_URL = (process.env.SUPABASE_URL||'').trim().replace(/\/+$/,'');
+const SB_KEY = (process.env.SUPABASE_SERVICE_KEY||'').trim();
+const SB_BUCKET = (process.env.SUPABASE_BUCKET||'schooling-files').trim();
+const DURABLE = !!(SB_URL && SB_KEY);
+const storageState = {mode: DURABLE?'supabase':'local', lastSavedAt:null, lastError:null};
 let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
 try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
+function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
+  if(db.activity.length>1000)db.activity.length=1000;}
+// Per-course enrollment; legacy user.status/proofFile mirror the RAC course.
+function enrollment(u,courseId){
+  if(!u.enrollments) u.enrollments={};
+  if(!u.enrollments[courseId]) u.enrollments[courseId]= courseId==='rac'
+    ? {status:u.status||'pending',proofFile:u.proofFile||null,proofAt:u.proofAt||null,approvedAt:u.approvedAt||null}
+    : {status:'pending',proofFile:null,proofAt:null,approvedAt:null};
+  return u.enrollments[courseId];
+}
+function syncLegacy(u){ const e=enrollment(u,'rac');
+  u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
+function normalizeDb(){
+if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
 if(!Array.isArray(db.courses)) db.courses=[];
 if(!db.courses.find(c=>c.id==='rac'))
   db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
@@ -26,9 +62,8 @@ if(!Array.isArray(db.lessons)) db.lessons=[];
 if(!Array.isArray(db.suggestions)) db.suggestions=[];
 if(!Array.isArray(db.activationCodes)) db.activationCodes=[];
 if(!Array.isArray(db.messages)) db.messages=[];
+if(!Array.isArray(db.aiChats)) db.aiChats=[]; // AI Teacher history (durable with db)
 if(!Array.isArray(db.activity)) db.activity=[];
-function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
-  if(db.activity.length>1000)db.activity.length=1000;}
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
 if(!Array.isArray(db.teachers)||!db.teachers.length) db.teachers=[
@@ -46,22 +81,137 @@ if(!Array.isArray(db.products)||!db.products.length) db.products=[
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
 if(!Array.isArray(db.productOrders)) db.productOrders=[];
 if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'WALIUR'};
+if(!db.appControl||typeof db.appControl!=='object') db.appControl={};
+db.appControl={maintenance:false,maintenanceMessage:'Schooling is under maintenance. Please try again later.',slowMode:false,slowDelayMs:2000,updatedAt:null,...db.appControl};
+db.appControl.slowDelayMs=Math.min(5000,Math.max(500,parseInt(db.appControl.slowDelayMs)||2000));
 db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; });
-// Per-course enrollment; legacy user.status/proofFile mirror the RAC course.
-function enrollment(u,courseId){
-  if(!u.enrollments) u.enrollments={};
-  if(!u.enrollments[courseId]) u.enrollments[courseId]= courseId==='rac'
-    ? {status:u.status||'pending',proofFile:u.proofFile||null,proofAt:u.proofAt||null,approvedAt:u.approvedAt||null}
-    : {status:'pending',proofFile:null,proofAt:null,approvedAt:null};
-  return u.enrollments[courseId];
-}
-function syncLegacy(u){ const e=enrollment(u,'rac');
-  u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
 Object.values(db.users||{}).forEach(u=>{ enrollment(u,'rac'); syncLegacy(u); });
-let saveTimer=null;
+}
+function writeLocalCache(snapshot){
+  try{ const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, snapshot); fs.renameSync(tmp, DB_FILE); }
+  catch(e){ console.log('local cache write failed:', e.message); }
+}
+async function sbFetch(pathname, opts={}, timeoutMs=20000){
+  const r = await fetch(SB_URL+pathname, {...opts, signal:AbortSignal.timeout(timeoutMs),
+    headers:{apikey:SB_KEY, Authorization:'Bearer '+SB_KEY, ...(opts.headers||{})}});
+  return r;
+}
+async function pushRemoteState(snapshot){
+  const r = await sbFetch('/rest/v1/schooling_state?on_conflict=id', {method:'POST',
+    headers:{'Content-Type':'application/json', Prefer:'resolution=merge-duplicates,return=minimal'},
+    body:JSON.stringify({id:'main', data:JSON.parse(snapshot), updated_at:new Date().toISOString()})});
+  if(!r.ok) throw new Error('Supabase state save failed '+r.status+': '+(await r.text()).slice(0,300));
+  storageState.lastSavedAt = new Date().toISOString(); storageState.lastError = null;
+}
+let saveTimer=null, saveChain=Promise.resolve();
+function queueRemoteSave(snapshot){
+  saveChain = saveChain.then(()=>pushRemoteState(snapshot))
+    .catch(e=>{ storageState.lastError=e.message; console.log('DURABLE SAVE FAILED:', e.message); });
+  return saveChain;
+}
 function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{
-  const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, JSON.stringify(db,null,1));
-  fs.renameSync(tmp, DB_FILE); }, 50); }
+  const snapshot = JSON.stringify(db,null,1);
+  writeLocalCache(snapshot);
+  if(DURABLE) queueRemoteSave(snapshot);
+}, 50); }
+async function flushSave(){
+  if(saveTimer){ clearTimeout(saveTimer); saveTimer=null;
+    const snapshot = JSON.stringify(db,null,1);
+    writeLocalCache(snapshot);
+    if(DURABLE) queueRemoteSave(snapshot);
+  }
+  await saveChain;
+}
+const MIME = {'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp',
+  '.mp4':'video/mp4','.webm':'video/webm','.pdf':'application/pdf','.mp3':'audio/mpeg',
+  '.ogg':'audio/ogg','.m4a':'audio/mp4','.wav':'audio/wav'};
+function safeFileName(file){
+  const f = String(file||'');
+  if(!f || path.basename(f)!==f) throw new Error('bad file name');
+  return f;
+}
+// Write a file locally AND to durable storage. Throws if the durable upload
+// fails, so the API never tells a student "document received" when the
+// document would vanish on the next deploy.
+async function storeFile(kind, file, buf){
+  file = safeFileName(file);
+  if(DURABLE && buf.length > 49*1024*1024)
+    throw new Error('File is too large for durable storage (max 49MB). Please upload a smaller file or use a video URL.');
+  fs.writeFileSync(path.join(DATA_DIR,kind,file), buf);
+  if(!DURABLE) return;
+  const r = await sbFetch('/storage/v1/object/'+SB_BUCKET+'/'+kind+'/'+encodeURIComponent(file),
+    {method:'POST', headers:{'Content-Type':MIME[path.extname(file).toLowerCase()]||'application/octet-stream','x-upsert':'true'}, body:buf}, 120000);
+  if(!r.ok) throw new Error('Durable storage upload failed '+r.status+': '+(await r.text()).slice(0,300));
+}
+// Local cache path for a file, downloading it from durable storage first if
+// this instance does not have it (fresh deploy/restart). Null if not found.
+async function ensureFile(kind, file){
+  file = safeFileName(file);
+  const fp = path.join(DATA_DIR,kind,file);
+  if(fs.existsSync(fp)) return fp;
+  if(!DURABLE) return null;
+  const r = await sbFetch('/storage/v1/object/'+SB_BUCKET+'/'+kind+'/'+encodeURIComponent(file), {}, 120000);
+  if(r.status===404||r.status===400) return null;
+  if(!r.ok) throw new Error('Durable storage download failed '+r.status);
+  fs.writeFileSync(fp, Buffer.from(await r.arrayBuffer()));
+  return fp;
+}
+async function deleteFile(kind, file){
+  if(!file) return;
+  file = safeFileName(file);
+  try{ fs.unlinkSync(path.join(DATA_DIR,kind,file)); }catch(e){}
+  if(!DURABLE) return;
+  try{
+    const r = await sbFetch('/storage/v1/object/'+SB_BUCKET, {method:'DELETE',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({prefixes:[kind+'/'+file]})});
+    if(!r.ok) console.log('durable delete failed', kind, file, r.status);
+  }catch(e){ console.log('durable delete failed', kind, file, e.message); }
+}
+async function uploadLocalFiles(){
+  for(const kind of FILE_KINDS){
+    const dir = path.join(DATA_DIR,kind);
+    for(const f of fs.readdirSync(dir)){
+      const fp = path.join(dir,f);
+      if(f.startsWith('.') || !fs.statSync(fp).isFile()) continue;
+      await storeFile(kind, f, fs.readFileSync(fp));
+      console.log('migrated local file to durable storage:', kind+'/'+f);
+    }
+  }
+}
+async function initStorage(){
+  if((SB_URL && !SB_KEY) || (!SB_URL && SB_KEY))
+    throw new Error('Set BOTH SUPABASE_URL and SUPABASE_SERVICE_KEY (only one is set). Refusing to start on ephemeral local storage.');
+  if(!DURABLE){
+    normalizeDb();
+    console.warn('WARNING: SUPABASE_URL/SUPABASE_SERVICE_KEY not set - using LOCAL storage. On Render free this is wiped on every deploy/restart (students, passwords, documents lost). See DURABLE-STORAGE-SETUP.md');
+    return;
+  }
+  let row=null, lastErr=null;
+  for(let attempt=1; attempt<=5; attempt++){
+    try{
+      const r = await sbFetch('/rest/v1/schooling_state?id=eq.main&select=data,updated_at');
+      if(!r.ok) throw new Error('Supabase state load failed '+r.status+': '+(await r.text()).slice(0,300)+' (did you run supabase-setup.sql?)');
+      const rows = await r.json();
+      row = Array.isArray(rows) && rows.length ? rows[0] : null;
+      lastErr=null; break;
+    }catch(e){ lastErr=e; console.log('storage load attempt',attempt,'failed:',e.message);
+      if(attempt<5) await new Promise(res=>setTimeout(res, attempt*2000)); }
+  }
+  if(lastErr) throw lastErr;
+  if(row && row.data && typeof row.data==='object'){
+    db = row.data;
+    normalizeDb();
+    writeLocalCache(JSON.stringify(db,null,1));
+    console.log('Durable storage loaded from Supabase:', Object.keys(db.users||{}).length, 'users,',
+      (db.lessons||[]).length, 'lessons, saved at', row.updated_at||'(unknown)');
+    save();
+  } else {
+    normalizeDb();
+    await uploadLocalFiles();
+    await pushRemoteState(JSON.stringify(db));
+    console.log('Durable storage seeded in Supabase from local data:', Object.keys(db.users||{}).length, 'users');
+  }
+}
 
 const ADMIN_PASSWORD_ENV = process.env.ADMIN_PASSWORD || '';
 // Fallback admin credential: salted scrypt hash only (env ADMIN_PASSWORD overrides).
@@ -88,7 +238,7 @@ function notify(subject, text){
   const line = `[${new Date().toISOString()}] ${subject} :: ${text}\n`;
   fs.appendFileSync(path.join(DATA_DIR,'mail-queue.log'), line);
   console.log('NOTIFY:', subject, '-', text);
-  if ((!process.env.BREVO_API_KEY && !process.env.SMTP_HOST) || !ADMIN_EMAIL) return;
+  if (!hasMailProvider() || !ADMIN_EMAIL) return;
   sendMailTo(ADMIN_EMAIL, subject, text).catch(e=>console.log('notify mail failed:', e.message));
 }
 function schoolingMailHtml(title,bodyHtml){
@@ -143,6 +293,7 @@ async function sendBrevo(to,subject,text,html){
   if(!r.ok) throw new Error('brevo '+r.status+' '+(await r.text()).slice(0,200));
   return true;
 }
+function hasMailProvider(){ return !!((process.env.MAILJET_API_KEY&&(process.env.MAILJET_SECRET_KEY||process.env.MAILJET_SECRET))||process.env.BREVO_API_KEY||process.env.SMTP_HOST); }
 function sendMailTo(to,subject,text,html){
   if(process.env.MAILJET_API_KEY&&(process.env.MAILJET_SECRET_KEY||process.env.MAILJET_SECRET))return(async()=>{const mjFrom=process.env.MAILJET_SENDER||'schoolingedu057@gmail.com';const mjSecret=process.env.MAILJET_SECRET_KEY||process.env.MAILJET_SECRET;const mjAuth=Buffer.from(process.env.MAILJET_API_KEY+':'+mjSecret).toString('base64');const mjRes=await fetch('https://api.mailjet.com/v3.1/send',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json',Authorization:'Basic '+mjAuth},body:JSON.stringify({Messages:[{From:{Email:mjFrom,Name:'Schooling'},To:[{Email:to}],Subject:subject,TextPart:text||'',HTMLPart:html||text||''}]})});if(!mjRes.ok)throw new Error('Mailjet '+mjRes.status+': '+(await mjRes.text()).slice(0,300));return true;})(); if(process.env.BREVO_API_KEY) return sendBrevo(to,subject,text,html);
   if(!process.env.SMTP_HOST) return Promise.resolve(false);
@@ -219,7 +370,7 @@ function issueVerifyCode(u){
   u.verifyCodeHash=crypto.createHash('sha256').update(u.email+':'+code).digest('hex');
   u.verifyExpires=Date.now()+10*60*1000; u.verifyAttempts=0;
   u.verifySentAt=Date.now(); u.verifyResends=(u.verifyResends||0);
-  const hasProvider=!!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);
+  const hasProvider=hasMailProvider();
   const relay=why=>{logActivity('verify',u.email,'Verification code for '+u.email+': '+code+' ('+why+' - relay this code to the student; expires in 10 minutes)');save();};
   if(hasProvider) sendMailTo(u.email,'Schooling verification code: '+code,'আসসালামু আলাইকুম '+((u.profile||{}).name||'')+', তোমার Schooling verification code: '+code+' (10 minutes). Welcome to Schooling! Enter this code in the app to activate your account.',verifyMailHtml((u.profile||{}).name,code))
     .then(ok=>{if(!ok)relay('mail provider not configured');})
@@ -232,7 +383,7 @@ function issueResetCode(u){
   const code=String(crypto.randomInt(100000,1000000));
   u.resetCodeHash=crypto.createHash('sha256').update('reset:'+u.email+':'+code).digest('hex');
   u.resetExpires=Date.now()+10*60*1000; u.resetAttempts=0; u.resetSentAt=Date.now();
-  const hasProvider=!!(process.env.BREVO_API_KEY||process.env.SMTP_HOST);
+  const hasProvider=hasMailProvider();
   const relay=why=>{logActivity('reset',u.email,'Password reset code for '+u.email+': '+code+' ('+why+' - relay this code to the student; expires in 10 minutes)');save();};
   const html=schoolingMailHtml('Reset Your Password',`<p style="font-size:16px;color:#333;line-height:1.7">তোমার Schooling password reset code:</p><div style="margin:24px auto;padding:18px 10px;max-width:340px;background:#12284b;border-radius:16px"><div style="font-size:42px;font-weight:800;letter-spacing:10px;color:#ffc857">${code}</div></div><p style="color:#b00020;font-weight:700">Code expires in 10 minutes. Do not share it.</p>`);
   if(hasProvider) sendMailTo(u.email,'Schooling password reset code: '+code,'Your Schooling password reset code: '+code+' (10 minutes). Enter it in the app to set a new password.',html)
@@ -268,13 +419,83 @@ const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.created
   deviceId:u.deviceId||null, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null,
   profile:pubProfile(u)}; };
 
+
+// ---- AI Teacher (Gemini) ----
+// Separate from teacher Help chat. One question is solved within at most
+// 3 AI replies: reply 1-2 may ask ONE short clarifying question if the
+// question is unclear, reply 3 is always the final solve. History lives in
+// db.aiChats, so it is durable with the rest of the state (Supabase).
+const AI_TOPICS=['RAC','Mechanical','Math','Physics','Chemistry','English','Other'];
+const AI_FALLBACK='দুঃখিত, AI Teacher এখন উত্তর দিতে পারছে না। তোমার প্রশ্নটা সেভ হয়ে গেছে — Teacher Help চ্যাটে প্রশ্নটা লিখে দাও, Waliur Sir নিজে উত্তর দেবেন।';
+function aiDayKey(){ try{ return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka'}).format(new Date()); }
+  catch(e){ return new Date().toISOString().slice(0,10); } }
+const pubAiMsg=m=>({id:m.id,from:m.from,text:m.text||'',topic:m.topic||'',questionId:m.questionId||'',
+  replyNo:m.replyNo||null,fallback:!!m.fallback,at:m.at});
+function aiStateFor(email){
+  const mine=db.aiChats.filter(m=>m.email===email);
+  const lastQ=[...mine].reverse().find(m=>m.questionId);
+  if(!lastQ) return {questionId:null,aiReplies:0,solved:true,topic:''};
+  const q=mine.filter(m=>m.questionId===lastQ.questionId);
+  const ai=q.filter(m=>m.from==='ai'&&!m.fallback);
+  const solved=q.some(m=>m.solved)||ai.length>=3;
+  return {questionId:lastQ.questionId,aiReplies:ai.length,solved,
+    topic:(q.find(m=>m.topic)||{}).topic||''};
+}
+async function askGemini(topic, history, replyNo){
+  const key=(process.env.GEMINI_API_KEY||'').trim();
+  if(!key) throw new Error('GEMINI_API_KEY not set');
+  const model=(process.env.GEMINI_MODEL||'gemini-2.5-flash').trim();
+  const base=(process.env.GEMINI_API_BASE||'https://generativelanguage.googleapis.com').replace(/\/+$/,'');
+  const finalTurn=replyNo>=3;
+  const system=[
+    'তুমি Schooling অ্যাপের AI Teacher। ছাত্র Diploma পর্যায়ের।',
+    'সবসময় সহজ, পরিষ্কার বাংলায় উত্তর দাও (ছাত্র English-এ লিখলে English-এ উত্তর দাও)। কঠিন শব্দ এড়িয়ে চলো, দরকার হলে English term পাশে রাখো।',
+    'Topic: '+(topic||'General')+'। Topic অনুযায়ী smart করে বুঝাও: প্রথমে এক লাইনে মূল ধারণা, তারপর ধাপে ধাপে (step by step) ব্যাখ্যা, একটা ছোট উদাহরণ, পরীক্ষায় লেখার মতো মূল পয়েন্ট, শেষে "মনে রাখো:" দিয়ে এক লাইন।',
+    'অঙ্ক হলে প্রতিটি ধাপ, সূত্র আর প্রতিটি symbol-এর মানে দেখাও। উত্তর বেশি লম্বা করো না।',
+    finalTurn
+      ? 'এটা এই প্রশ্নের শেষ (৩য়) reply। আর কোনো প্রশ্ন করবে না — যা তথ্য আছে তা দিয়েই এখনই পুরো সমাধান দাও।'
+      : 'এটা এই প্রশ্নের '+replyNo+' নম্বর reply (সর্বোচ্চ ৩টা)। প্রশ্ন পরিষ্কার হলে এখনই পুরো সমাধান দাও। শুধু প্রশ্নটা সত্যিই অস্পষ্ট হলে একটা মাত্র ছোট clarifying প্রশ্ন করো, তার বেশি নয়।',
+    'শুধু পড়াশোনার প্রশ্নের উত্তর দাও। Password, OTP, ব্যক্তিগত তথ্য চাইলে ভদ্রভাবে না বলো।',
+    'উত্তরের একদম শেষে আলাদা লাইনে শুধু এই marker-এর একটা দাও: পুরো সমাধান দিলে [[SOLVED]], clarifying প্রশ্ন করলে [[NEED_INFO]]।'
+  ].join('\n');
+  const contents=history.map(m=>({role:m.from==='ai'?'model':'user',parts:[{text:m.text}]}));
+  const r=await fetch(base+'/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+    method:'POST',signal:AbortSignal.timeout(45000),
+    headers:{'Content-Type':'application/json','x-goog-api-key':key},
+    body:JSON.stringify({systemInstruction:{parts:[{text:system}]},contents,
+      generationConfig:{temperature:0.4,maxOutputTokens:1600}})});
+  if(!r.ok) throw new Error('Gemini '+r.status+': '+(await r.text()).slice(0,300));
+  const j=await r.json();
+  const cand=(j.candidates||[])[0]||{};
+  let text=((cand.content||{}).parts||[]).map(x=>x.text||'').join('').trim();
+  if(!text) throw new Error('Gemini empty reply');
+  let solved=!text.includes('[[NEED_INFO]]');
+  text=text.replace(/\[\[(SOLVED|NEED_INFO)\]\]/g,'').trim();
+  if(finalTurn) solved=true;
+  if(!text) throw new Error('Gemini empty reply');
+  return {text:text.slice(0,6000),solved};
+}
+
 const pubMsg = m => ({id:m.id,from:m.from,type:m.type||'text',text:m.text||'',
   image:m.image||null,voiceId:m.voiceFile?m.id:null,at:m.at});
 const server = http.createServer(async (req,res)=>{
   const url = new URL(req.url, 'http://x'); const p = url.pathname;
   if (req.method==='OPTIONS'){ send(res,204,{}); return; }
+  // App control (admin toggles, persisted in durable state): Maintenance
+  // blocks student API with 503 + message (app shows maintenance screen;
+  // old app versions just show the message). Admin, health and app-status
+  // always work so the owner can turn it back off. Slow Mode adds a capped
+  // delay to student JSON API only - never to admin or file/video streaming.
+  const ac=db.appControl||{};
+  const isFilePath=/(-file\/|\/voice\/|lesson-note|suggestion-file|admin\/proof|product-proof)/.test(p);
+  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&!p.startsWith('/api/admin/')){
+    if(ac.maintenance) return send(res,503,{error:ac.maintenanceMessage||'Schooling is under maintenance. Please try again later.',maintenance:true});
+    if(ac.slowMode&&!isFilePath) await new Promise(r=>setTimeout(r,Math.min(5000,Math.max(500,parseInt(ac.slowDelayMs)||2000))));
+  }
   try{
-    if (p==='/api/health') return send(res,200,{ok:true,users:Object.keys(db.users).length,videos:db.videos.length});
+    if (p==='/api/app-status') return send(res,200,{maintenance:!!ac.maintenance,
+      message:ac.maintenanceMessage||'',slowMode:!!ac.slowMode,slowDelayMs:ac.slowDelayMs||2000});
+    if (p==='/api/health') return send(res,200,{ok:true,users:Object.keys(db.users).length,videos:db.videos.length,storage:storageState.mode,durable:DURABLE,lastSavedAt:storageState.lastSavedAt,storageError:storageState.lastError});
     if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html'}); return res.end('<h2>Schooling server is running.</h2><p>Admin: <a href="/admin">/admin</a></p>'); }
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
@@ -319,7 +540,7 @@ const server = http.createServer(async (req,res)=>{
       if(!u.deviceId&&dev)u.deviceId=dev;
       u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
-      if(process.env.BREVO_API_KEY||process.env.SMTP_HOST)sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
+      if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
       return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
     }
@@ -424,7 +645,7 @@ const server = http.createServer(async (req,res)=>{
       const m=/^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(image||'');
       if(!m) return send(res,400,{error:'Please upload an image.'});
       const file=Buffer.from(me.email).toString('base64url')+'-'+course.id+'.'+(m[1]==='jpeg'?'jpg':m[1]);
-      fs.writeFileSync(path.join(DATA_DIR,'proofs',file), Buffer.from(m[2],'base64'));
+      await storeFile('proofs',file, Buffer.from(m[2],'base64'));
       const e=enrollment(me,course.id);
       e.proofFile=file; e.proofAt=new Date().toISOString();
       if(e.status!=='approved') e.status='proof_pending';
@@ -441,7 +662,7 @@ const server = http.createServer(async (req,res)=>{
       if(!m) return send(res,400,{error:'Please upload an image.'});
       const oid=crypto.randomBytes(6).toString('hex');
       const file='product-'+oid+'.'+(m[1]==='jpeg'?'jpg':m[1]);
-      fs.writeFileSync(path.join(DATA_DIR,'proofs',file), Buffer.from(m[2],'base64'));
+      await storeFile('proofs',file, Buffer.from(m[2],'base64'));
       const order={id:oid,productId:product.id,productName:product.name,price:product.price,email:me.email,
         name:(me.profile||{}).name||'',phone:(me.profile||{}).phone||'',proofFile:file,at:new Date().toISOString(),status:'proof_pending'};
       db.productOrders.unshift(order);
@@ -507,14 +728,72 @@ const server = http.createServer(async (req,res)=>{
       const isAdminTok=auth&&auth.admin;
       if(!m||(!isAdminTok&&(!me||me.blocked||m.email!==me.email)))
         return send(res,403,{error:'locked'});
-      const fp=path.join(DATA_DIR,'voice',m.voiceFile);
-      if(!fs.existsSync(fp)) return send(res,404,{error:'Voice message not found.'});
+      const fp=await ensureFile('voice',m.voiceFile);
+      if(!fp) return send(res,404,{error:'Voice message not found.'});
       const st=fs.statSync(fp);
       const type=m.voiceFile.endsWith('.mp3')?'audio/mpeg':m.voiceFile.endsWith('.ogg')?'audio/ogg':
         m.voiceFile.endsWith('.m4a')?'audio/mp4':'audio/webm';
       res.writeHead(200,{'Content-Type':type,'Content-Length':st.size,'Accept-Ranges':'bytes',
         'Access-Control-Allow-Origin':'*'});
       return fs.createReadStream(fp).pipe(res);
+    }
+
+    // ---- AI Teacher chat (separate from teacher Help) ----
+    if (p==='/api/ai-teacher' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const mine=db.aiChats.filter(m=>m.email===me.email).slice(-200);
+      return send(res,200,{messages:mine.map(pubAiMsg),state:aiStateFor(me.email),
+        topics:AI_TOPICS,aiReady:!!(process.env.GEMINI_API_KEY||'').trim()});
+    }
+    if (p==='/api/ai-teacher' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req, 64*1024);
+      const text=String(b.text||'').trim().slice(0,2000);
+      if(!text) return send(res,400,{error:'Please write your question.'});
+      const topic=AI_TOPICS.includes(b.topic)?b.topic:'Other';
+      const mine=db.aiChats.filter(m=>m.email===me.email);
+      // Rate limit: daily cap + short gap between questions.
+      const dailyLimit=Math.min(200,Math.max(1,parseInt(process.env.AI_DAILY_LIMIT)||30));
+      const today=mine.filter(m=>m.from==='student'&&m.dayKey===aiDayKey()).length;
+      if(today>=dailyLimit) return send(res,429,{error:'আজকের AI Teacher প্রশ্নের limit শেষ। কাল আবার চেষ্টা করো, অথবা Teacher Help চ্যাটে প্রশ্ন করো।'});
+      const lastStudent=[...mine].reverse().find(m=>m.from==='student');
+      if(lastStudent&&Date.now()-new Date(lastStudent.at).getTime()<4000)
+        return send(res,429,{error:'একটু অপেক্ষা করে আবার পাঠাও।'});
+      // Question tracking: a solved/finished question (or explicit new
+      // question) starts fresh; otherwise this continues the same question
+      // and the AI reply count keeps rising toward the max of 3.
+      let st=aiStateFor(me.email);
+      const isNew=!!b.newQuestion||!st.questionId||st.solved;
+      const questionId=isNew?crypto.randomBytes(6).toString('hex'):st.questionId;
+      const replyNo=isNew?1:Math.min(3,st.aiReplies+1);
+      const qTopic=isNew?topic:(st.topic||topic);
+      const studentMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'student',
+        text,topic:qTopic,questionId,dayKey:aiDayKey(),at:new Date().toISOString()};
+      db.aiChats.push(studentMsg);
+      const history=db.aiChats.filter(m=>m.email===me.email&&m.questionId===questionId&&!m.fallback)
+        .slice(-12).map(m=>({from:m.from,text:m.text}));
+      let aiMsg;
+      try{
+        const ans=await askGemini(qTopic,history,replyNo);
+        aiMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'ai',
+          text:ans.text,topic:qTopic,questionId,replyNo,solved:ans.solved||replyNo>=3,
+          at:new Date().toISOString()};
+      }catch(e){
+        console.log('AI Teacher failed:',e.message);
+        aiMsg={id:crypto.randomBytes(6).toString('hex'),email:me.email,from:'ai',
+          text:AI_FALLBACK,topic:qTopic,questionId,replyNo:null,fallback:true,solved:true,
+          at:new Date().toISOString()};
+        logActivity('ai-teacher',me.email,((me.profile||{}).name||me.email)+' asked AI Teacher ('+qTopic+') but AI could not answer: '+text.slice(0,200));
+      }
+      db.aiChats.push(aiMsg);
+      // Keep history bounded per student; newest 400 messages stay.
+      const allMine=db.aiChats.filter(m=>m.email===me.email);
+      if(allMine.length>400){
+        const drop=new Set(allMine.slice(0,allMine.length-400).map(m=>m.id));
+        db.aiChats=db.aiChats.filter(m=>!drop.has(m.id));
+      }
+      save(); await flushSave(); // history durable before we answer
+      return send(res,200,{ok:true,message:pubAiMsg(aiMsg),state:aiStateFor(me.email)});
     }
     if (p==='/api/home' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -527,7 +806,7 @@ const server = http.createServer(async (req,res)=>{
       if(!me||me.blocked) return send(res,403,{error:'locked'});
       const key=p.split('/').pop(); const file=db.home[key+'VideoFile'];
       if(!file) return send(res,404,{error:'not found'});
-      const fp=path.join(DATA_DIR,'promo',file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const fp=await ensureFile('promo',file); if(!fp) return send(res,404,{error:'not found'});
       const st=fs.statSync(fp); const range=req.headers.range;
       const type=file.endsWith('.webm')?'video/webm':'video/mp4';
       if(range){const [a,b]=range.replace('bytes=','').split('-');const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
@@ -550,7 +829,8 @@ const server = http.createServer(async (req,res)=>{
       const v=db.videos.find(x=>x.id===p.split('/').pop());
       if(!me||me.blocked||!v||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
       if(!v||!v.file) return send(res,404,{error:'not found'});
-      const fp=path.join(DATA_DIR,'videos',v.file); const st=fs.statSync(fp);
+      const fp=await ensureFile('videos',v.file); if(!fp) return send(res,404,{error:'not found'});
+      const st=fs.statSync(fp);
       const range=req.headers.range; const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
       if(range){ const [a,b]=range.replace('bytes=','').split('-');
         const start=parseInt(a)||0, end=b?parseInt(b):st.size-1;
@@ -577,7 +857,7 @@ const server = http.createServer(async (req,res)=>{
       else if(parts[4]==='pdf'){file=l.notePdf;type='application/pdf';}
       else{file=(l.noteFiles||[])[parseInt(parts[4])];type=file&&file.endsWith('.png')?'image/png':'image/jpeg';}
       if(!file) return send(res,404,{error:'not found'});
-      const fp=path.join(DATA_DIR,'lessons',file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const fp=await ensureFile('lessons',file); if(!fp) return send(res,404,{error:'not found'});
       const st=fs.statSync(fp); const range=req.headers.range;
       if(range&&type.startsWith('video')){const [a,b]=range.replace('bytes=','').split('-');
         const start=parseInt(a)||0,end=b?parseInt(b):st.size-1;
@@ -594,7 +874,7 @@ const server = http.createServer(async (req,res)=>{
     if (p.startsWith('/api/suggestion-file/') && req.method==='GET'){
       const id=p.split('/')[3]; const x=db.suggestions.find(v=>v.id===id);
       if(!me||me.blocked||!x||!x.file) return send(res,403,{error:'locked'});
-      const fp=path.join(DATA_DIR,'suggestions',x.file); if(!fs.existsSync(fp)) return send(res,404,{error:'not found'});
+      const fp=await ensureFile('suggestions',x.file); if(!fp) return send(res,404,{error:'not found'});
       const st=fs.statSync(fp);
       res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':st.size,
         'Content-Disposition':'inline','Access-Control-Allow-Origin':'*'});
@@ -628,6 +908,22 @@ const server = http.createServer(async (req,res)=>{
         if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res,400,{error:'Enter a valid email address.'});
         db.settings.whatsappNumber=num; db.settings.contactEmail=email; save();
         return send(res,200,{settings:db.settings});
+      }
+      if (p==='/api/admin/app-control' && req.method==='GET')
+        return send(res,200,{appControl:db.appControl});
+      if (p==='/api/admin/app-control' && req.method==='POST'){
+        const b=await body(req);
+        if(b.maintenance!==undefined) db.appControl.maintenance=!!b.maintenance;
+        if(b.maintenanceMessage!==undefined)
+          db.appControl.maintenanceMessage=String(b.maintenanceMessage||'').trim().slice(0,300)
+            ||'Schooling is under maintenance. Please try again later.';
+        if(b.slowMode!==undefined) db.appControl.slowMode=!!b.slowMode;
+        if(b.slowDelayMs!==undefined)
+          db.appControl.slowDelayMs=Math.min(5000,Math.max(500,parseInt(b.slowDelayMs)||2000));
+        db.appControl.updatedAt=new Date().toISOString();
+        logActivity('app-control','admin','Maintenance '+(db.appControl.maintenance?'ON':'OFF')
+          +', Slow Mode '+(db.appControl.slowMode?('ON ('+db.appControl.slowDelayMs+'ms)'):'OFF')+'.');
+        save(); return send(res,200,{appControl:db.appControl});
       }
       if (p==='/api/admin/users'){
         const users=Object.values(db.users).map(u=>{
@@ -672,7 +968,8 @@ const server = http.createServer(async (req,res)=>{
         const cid=url.searchParams.get('courseId')||'rac';
         const e=u?enrollment(u,cid):null;
         if(!u||!e.proofFile) return send(res,404,{error:'No proof found'});
-        const fp=path.join(DATA_DIR,'proofs',e.proofFile);
+        const fp=await ensureFile('proofs',e.proofFile);
+        if(!fp) return send(res,404,{error:'No proof found'});
         res.writeHead(200,{'Content-Type':e.proofFile.endsWith('.png')?'image/png':'image/jpeg',
           'Access-Control-Allow-Origin':'*'});
         return fs.createReadStream(fp).pipe(res);
@@ -767,7 +1064,7 @@ const server = http.createServer(async (req,res)=>{
           voiceFile=crypto.randomBytes(6).toString('hex')+'.'+ext;
           const buf=Buffer.from(vm[3],'base64');
           if(buf.length>10*1024*1024) return send(res,400,{error:'Voice message is too large (max 10MB).'});
-          fs.writeFileSync(path.join(DATA_DIR,'voice',voiceFile),buf);
+          await storeFile('voice',voiceFile,buf);
         }
         const image=typeof b.image==='string'?b.image:'';
         if(image && !/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(image))
@@ -779,6 +1076,29 @@ const server = http.createServer(async (req,res)=>{
           at:new Date().toISOString(),readByAdmin:true,readByStudent:false};
         db.messages.push(m); save();
         return send(res,200,{ok:true,message:pubMsg(m)});
+      }
+
+      if (p==='/api/admin/ai-teacher' && req.method==='GET'){
+        const byEmail={};
+        db.aiChats.forEach(m=>{ if(!byEmail[m.email])byEmail[m.email]=[]; byEmail[m.email].push(m); });
+        const threads=Object.keys(byEmail).map(email=>{
+          const msgs=byEmail[email], last=msgs[msgs.length-1], u=db.users[email]||{};
+          const pr=u.profile||{};
+          return {email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||'',
+            lastMessage:last.text,lastAt:last.at,lastFrom:last.from,
+            questions:new Set(msgs.map(m=>m.questionId).filter(Boolean)).size,
+            fallbacks:msgs.filter(m=>m.fallback).length,total:msgs.length};
+        }).sort((a,b)=>b.lastAt.localeCompare(a.lastAt));
+        return send(res,200,{threads,aiReady:!!(process.env.GEMINI_API_KEY||'').trim(),
+          totalStudents:threads.length,totalMessages:threads.reduce((n,t)=>n+t.total,0)});
+      }
+      if (p==='/api/admin/ai-teacher/thread' && req.method==='GET'){
+        const email=String(url.searchParams.get('email')||'').trim().toLowerCase();
+        const u=db.users[email];
+        if(!u) return send(res,404,{error:'Student not found.'});
+        const pr=u.profile||{};
+        return send(res,200,{student:{email,name:pr.name||'',phone:pr.phone||'',boardRoll:pr.boardRoll||''},
+          messages:db.aiChats.filter(m=>m.email===email).slice(-400).map(pubAiMsg)});
       }
       if (p==='/api/admin/products' && req.method==='GET')
         return send(res,200,{products:db.products.map(pubProduct),orders:db.productOrders});
@@ -803,7 +1123,8 @@ const server = http.createServer(async (req,res)=>{
       if (p==='/api/admin/product-proof'){
         const o=db.productOrders.find(x=>x.id===url.searchParams.get('id'));
         if(!o||!o.proofFile) return send(res,404,{error:'No proof found'});
-        const fp=path.join(DATA_DIR,'proofs',o.proofFile);
+        const fp=await ensureFile('proofs',o.proofFile);
+        if(!fp) return send(res,404,{error:'No proof found'});
         res.writeHead(200,{'Content-Type':o.proofFile.endsWith('.png')?'image/png':'image/jpeg','Access-Control-Allow-Origin':'*'});
         return fs.createReadStream(fp).pipe(res); }
       if (p==='/api/admin/teachers' && req.method==='GET')
@@ -837,9 +1158,9 @@ const server = http.createServer(async (req,res)=>{
             if(!m) return send(res,400,{error:'Please upload an MP4/WebM promo video.'});
             const buf=Buffer.from(m[2],'base64');
             if(buf.length>60*1024*1024) return send(res,400,{error:'Promo video is too large (max 60MB).'});
-            const file=k+'.'+m[1]; fs.writeFileSync(path.join(DATA_DIR,'promo',file),buf);
+            const file=k+'.'+m[1]; await storeFile('promo',file,buf);
             db.home[k+'VideoFile']=file; db.home[k+'VideoUrl']='';}
-          if(b[k+'ClearVideo']){db.home[k+'VideoFile']='';db.home[k+'VideoUrl']='';}
+          if(b[k+'ClearVideo']){ if(db.home[k+'VideoFile']) await deleteFile('promo',db.home[k+'VideoFile']); db.home[k+'VideoFile']='';db.home[k+'VideoUrl']='';}
         }
         if(b.liveClass) db.home.liveClass={title:String(b.liveClass.title||'Live Class').slice(0,160),
           time:String(b.liveClass.time||'').slice(0,160),link:String(b.liveClass.link||'').slice(0,500),
@@ -857,7 +1178,7 @@ const server = http.createServer(async (req,res)=>{
         if(fileData){ const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(fileData);
           if(!m) return send(res,400,{error:'Please upload an MP4/WebM video.'});
           v.file=v.id+'.'+m[1];
-          fs.writeFileSync(path.join(DATA_DIR,'videos',v.file), Buffer.from(m[2],'base64')); }
+          await storeFile('videos',v.file, Buffer.from(m[2],'base64')); }
         else if(vurl && /^https:\/\//.test(vurl)) v.url=vurl;
         else return send(res,400,{error:'Please provide a video file or https URL.'});
         db.videos.unshift(v); save();
@@ -867,7 +1188,7 @@ const server = http.createServer(async (req,res)=>{
         const {id}=await body(req); const i=db.videos.findIndex(v=>v.id===id);
         if(i<0) return send(res,404,{error:'Not found'});
         const [v]=db.videos.splice(i,1);
-        if(v.file) try{fs.unlinkSync(path.join(DATA_DIR,'videos',v.file));}catch(e){}
+        if(v.file) await deleteFile('videos',v.file);
         save(); return send(res,200,{ok:true});
       }
       if (p==='/api/admin/lessons' && req.method==='GET')
@@ -882,16 +1203,16 @@ const server = http.createServer(async (req,res)=>{
           noteFiles:[],createdAt:new Date().toISOString()};
         if(b.fileData){const m=/^data:video\/(mp4|webm);base64,(.+)$/.exec(b.fileData);
           if(!m) return send(res,400,{error:'Please upload an MP4/WebM video.'});
-          l.file=l.id+'.'+m[1]; fs.writeFileSync(path.join(DATA_DIR,'lessons',l.file),Buffer.from(m[2],'base64'));}
+          l.file=l.id+'.'+m[1]; await storeFile('lessons',l.file,Buffer.from(m[2],'base64'));}
         else if(b.url&&/^https:\/\//.test(b.url)) l.url=b.url;
         else return send(res,400,{error:'Please provide a video file or https URL.'});
         for(const img of (Array.isArray(b.noteImages)?b.noteImages.slice(0,30):[])){
           const m=/^data:image\/(jpeg|png);base64,(.+)$/.exec(img||''); if(!m) continue;
           const fn=l.id+'-note'+l.noteFiles.length+'.'+(m[1]==='png'?'png':'jpg');
-          fs.writeFileSync(path.join(DATA_DIR,'lessons',fn),Buffer.from(m[2],'base64')); l.noteFiles.push(fn);}
+          await storeFile('lessons',fn,Buffer.from(m[2],'base64')); l.noteFiles.push(fn);}
         if(b.notePdf){const m=/^data:application\/pdf;base64,(.+)$/.exec(b.notePdf);
           if(!m) return send(res,400,{error:'Note PDF is not valid.'});
-          l.notePdf=l.id+'-note.pdf'; fs.writeFileSync(path.join(DATA_DIR,'lessons',l.notePdf),Buffer.from(m[1],'base64'));}
+          l.notePdf=l.id+'-note.pdf'; await storeFile('lessons',l.notePdf,Buffer.from(m[1],'base64'));}
         db.lessons.push(l); logActivity('lesson','admin',title+' (Chapter '+chapter+')'); save();
         return send(res,200,{lesson:l});
       }
@@ -899,7 +1220,7 @@ const server = http.createServer(async (req,res)=>{
         const {id}=await body(req); const i=db.lessons.findIndex(l=>l.id===id);
         if(i<0) return send(res,404,{error:'Not found'});
         const [l]=db.lessons.splice(i,1);
-        [l.file,l.notePdf,...(l.noteFiles||[])].forEach(f=>{if(f)try{fs.unlinkSync(path.join(DATA_DIR,'lessons',f));}catch(e){}});
+        for(const f of [l.file,l.notePdf,...(l.noteFiles||[])]) if(f) await deleteFile('lessons',f);
         save(); return send(res,200,{ok:true});
       }
       if (p==='/api/admin/suggestions' && req.method==='GET')
@@ -913,7 +1234,7 @@ const server = http.createServer(async (req,res)=>{
           subject:String(b.subject||'').trim().slice(0,120),
           examDate:String(b.examDate||'').trim().slice(0,30),createdAt:new Date().toISOString()};
         x.file=x.id+'.pdf';
-        fs.writeFileSync(path.join(DATA_DIR,'suggestions',x.file),Buffer.from(m[1],'base64'));
+        await storeFile('suggestions',x.file,Buffer.from(m[1],'base64'));
         db.suggestions.push(x); logActivity('suggestion','admin',title); save();
         return send(res,200,{suggestion:x});
       }
@@ -921,11 +1242,15 @@ const server = http.createServer(async (req,res)=>{
         const {id}=await body(req); const i=db.suggestions.findIndex(x=>x.id===id);
         if(i<0) return send(res,404,{error:'Not found'});
         const [x]=db.suggestions.splice(i,1);
-        if(x.file) try{fs.unlinkSync(path.join(DATA_DIR,'suggestions',x.file));}catch(e){}
+        if(x.file) await deleteFile('suggestions',x.file);
         save(); return send(res,200,{ok:true});
       }
     }
     return send(res,404,{error:'not found'});
   }catch(e){ console.log('ERR',p,e.message); return send(res,500,{error:e.message}); }
 });
-server.listen(PORT, ()=>console.log('Schooling server on port', PORT));
+process.on('SIGTERM', async ()=>{ try{ await Promise.race([flushSave(), new Promise(r=>setTimeout(r,8000))]); }catch(e){} process.exit(0); });
+process.on('SIGINT', async ()=>{ try{ await flushSave(); }catch(e){} process.exit(0); });
+initStorage()
+  .then(()=>server.listen(PORT, ()=>console.log('Schooling server on port', PORT, '- storage:', storageState.mode)))
+  .catch(e=>{ console.error('FATAL: durable storage init failed, refusing to start empty:', e.message); process.exit(1); });

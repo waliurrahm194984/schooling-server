@@ -180,6 +180,25 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <input id="vFile" type="file" accept="video/mp4,video/webm">
 <button class="big" onclick="addVideo()">Add Video</button>
 <div class="err" id="vErr"></div><div id="vList"></div></div>
+<div class="card"><h2>App Control</h2>
+<p class="hint"><b>Maintenance / App OFF:</b> students see a maintenance screen with your message and cannot use the app. This admin panel keeps working. <b>Slow Mode:</b> student app responses are delayed on purpose (video/file streaming is not delayed). Both settings are saved permanently and survive server/app updates.</p>
+<p id="acState" class="hint">Loading...</p>
+<label>Maintenance message (shown to students) <input id="acMessage" placeholder="Schooling is under maintenance. Please try again later."></label>
+<button class="bad" id="acMaintBtn" onclick="toggleMaintenance()">Turn Maintenance ON</button>
+<label>Slow Mode delay
+<select id="acDelay" style="width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-radius:10px;font-size:15px">
+<option value="1000">1 second</option><option value="2000" selected>2 seconds</option>
+<option value="3000">3 seconds</option><option value="5000">5 seconds</option></select></label>
+<button class="ghost" id="acSlowBtn" onclick="toggleSlowMode()">Turn Slow Mode ON</button>
+<div id="acMsg" class="hint"></div></div>
+<div class="card"><h2>AI Teacher Chats</h2>
+<p class="hint">Students' AI Teacher questions and answers (read-only). <span id="aiReadyState"></span> If AI could not answer, the student was told to ask in Teacher Help.</p>
+<button class="ghost" onclick="loadAiChats()">Refresh AI Chats</button>
+<div id="aiChatList">Loading...</div>
+<div id="aiChatThread" style="display:none">
+<div class="chathead"><button class="ghost" onclick="closeAiThread()">← Back</button><h3 id="aiThreadTitle"></h3></div>
+<div class="chatbox" id="aiChatBox"></div>
+</div></div>
 </div>
 </main>
 <script>
@@ -192,7 +211,7 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();loadAiChats();}
 let allUsers=[],allCourses=[],curFilter='all';
 let allProducts=[],editProductId='',productPhotoData='';
 function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
@@ -538,10 +557,48 @@ async function toggleRecord(){
 if(tok) show();
 
 async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';}catch(e){}}
+let appControl={maintenance:false,slowMode:false,slowDelayMs:2000,maintenanceMessage:''};
+function renderAppControl(){
+  $('acState').innerHTML='Maintenance: <b>'+(appControl.maintenance?'ON (app OFF for students)':'OFF')+'</b> · Slow Mode: <b>'+(appControl.slowMode?('ON ('+(appControl.slowDelayMs/1000)+'s delay)'):'OFF')+'</b>';
+  $('acMessage').value=appControl.maintenanceMessage||'';
+  $('acDelay').value=String(appControl.slowDelayMs||2000);
+  $('acMaintBtn').textContent=appControl.maintenance?'Turn Maintenance OFF (app ON)':'Turn Maintenance ON (app OFF)';
+  $('acMaintBtn').className=appControl.maintenance?'ok':'bad';
+  $('acSlowBtn').textContent=appControl.slowMode?'Turn Slow Mode OFF':'Turn Slow Mode ON';
+}
+async function loadAppControl(){try{const j=await api('/api/admin/app-control');appControl=j.appControl;renderAppControl();}catch(e){$('acMsg').textContent=e.message;}}
+async function saveAppControl(patch,msg){try{const j=await api('/api/admin/app-control',{method:'POST',body:JSON.stringify(patch)});
+  appControl=j.appControl;renderAppControl();$('acMsg').textContent=msg;}catch(e){$('acMsg').textContent=e.message;}}
+function toggleMaintenance(){
+  if(!appControl.maintenance&&!confirm('Turn Maintenance ON? Students will see the maintenance screen and cannot use the app. Admin will keep working.'))return;
+  saveAppControl({maintenance:!appControl.maintenance,maintenanceMessage:$('acMessage').value},
+    appControl.maintenance?'Maintenance OFF. App is ON for students.':'Maintenance ON. Students now see the maintenance screen.');}
+function toggleSlowMode(){
+  saveAppControl({slowMode:!appControl.slowMode,slowDelayMs:parseInt($('acDelay').value)||2000},
+    appControl.slowMode?'Slow Mode OFF. App is fast again.':'Slow Mode ON. Student app responses are delayed.');}
 async function saveWaSetting(){const v=document.getElementById('waSetting').value.trim();const em=document.getElementById('emailSetting').value.trim();
  try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em})});
  document.getElementById('waSetting').value=j.settings.whatsappNumber||'';
  document.getElementById('emailSetting').value=j.settings.contactEmail||'';
  document.getElementById('waSettingMsg').textContent='Saved. Students will see this contact info in the app.';}
  catch(e){document.getElementById('waSettingMsg').textContent=e.message;}}
+
+async function loadAiChats(){try{const j=await api('/api/admin/ai-teacher');
+  $('aiReadyState').innerHTML=j.aiReady?'<b style="color:#0b6e4f">AI is ON.</b>':'<b style="color:#b00020">AI is OFF (GEMINI_API_KEY not set on server).</b>';
+  const th=j.threads||[];
+  $('aiChatList').innerHTML=th.length?th.map(t=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0;cursor:pointer" onclick="openAiThread('${esc(t.email)}')">
+    <b>${esc(t.name||t.email)}</b> <span class="hint">${esc(t.email)}${t.boardRoll?' · Roll '+esc(t.boardRoll):''}</span><br>
+    <span class="hint">${t.questions} question(s) · ${t.total} message(s)${t.fallbacks?' · <b style="color:#b00020">'+t.fallbacks+' AI failed</b>':''} · ${new Date(t.lastAt).toLocaleString()}</span><br>
+    ${esc(String(t.lastMessage||'').slice(0,160))}</div>`).join('')
+    :'<p class="hint">No AI Teacher chats yet.</p>';
+ }catch(e){$('aiChatList').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
+async function openAiThread(email){try{const j=await api('/api/admin/ai-teacher/thread?email='+encodeURIComponent(email));
+  $('aiThreadTitle').textContent=(j.student.name||j.student.email)+' - AI Teacher';
+  $('aiChatBox').innerHTML=(j.messages||[]).map(m=>'<div class="bubble '+(m.from==='ai'?'admin':'student')+'">'+
+    esc(m.text)+'<small>'+(m.from==='ai'?'🤖 AI Teacher'+(m.replyNo?' - Reply '+m.replyNo+'/3':'')+(m.fallback?' - FAILED':''):'Student')+
+    (m.topic?' - '+esc(m.topic):'')+' - '+new Date(m.at).toLocaleString()+'</small></div>').join('')
+    ||'<p class="hint">No messages.</p>';
+  $('aiChatList').style.display='none';$('aiChatThread').style.display='block';
+ }catch(e){alert(e.message);}}
+function closeAiThread(){$('aiChatThread').style.display='none';$('aiChatList').style.display='block';}
 </script></body></html>
