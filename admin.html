@@ -295,7 +295,7 @@ if(tok&&(!lastActive||Date.now()-lastActive>IDLE_MS)){tok='';sessionStorage.remo
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function goAdminSection(id){const e=$(id);if(!e)return;e.scrollIntoView({behavior:'smooth',block:'start'});e.classList.remove('cardflash');void e.offsetWidth;e.classList.add('cardflash');setTimeout(()=>e.classList.remove('cardflash'),1700);}
-async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-Type':'application/json',
+async function api(p,opts={}){const r=await fetch(p,{cache:'no-store',...opts,headers:{'Content-Type':'application/json',
   ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
   const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok&&!window.__adminAutoRefresh)touch(); return j;}
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
@@ -466,12 +466,13 @@ function editTeacher(id){const t=allTeachers.find(x=>x.id===id);if(!t)return;edi
  $('tName').value=t.name||'';$('tIntro').value=t.intro||'';$('tStudied').value=t.studiedAt||'';
  teacherPhotoData='';$('tErr').textContent='Editing '+t.name+' - change and tap Save Teacher.';
  document.querySelectorAll('#panel .big').forEach(b=>{if(b.textContent==='Add Teacher')b.textContent='Save Teacher';});
- window.scrollTo(0,0);}
+ $('teacherCard').scrollIntoView({behavior:'smooth',block:'start'});}
 async function saveTeacher(){try{$('tErr').textContent='';
- await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({id:editTeacherId||undefined,
+ const j=await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({id:editTeacherId||undefined,
   name:$('tName').value.trim(),intro:$('tIntro').value.trim(),studiedAt:$('tStudied').value.trim(),photo:teacherPhotoData})});
  editTeacherId='';teacherPhotoData='';$('tName').value='';$('tIntro').value='';$('tStudied').value='';$('tPhoto').value='';
- $('tPhotoPreview').style.display='none';$('tErr').textContent='Teacher saved.';loadTeachers();
+ document.querySelectorAll('#panel .big').forEach(b=>{if(b.textContent==='Save Teacher')b.textContent='Add Teacher';});
+ $('tPhotoPreview').style.display='none';$('tErr').textContent='Teacher saved permanently. It will show in the app automatically.';allTeachers=j.teachers||allTeachers;loadTeachers();
  }catch(e){$('tErr').textContent=e.message;}}
 async function delTeacher(id){await api('/api/admin/teachers/delete',{method:'POST',body:JSON.stringify({id})});loadTeachers();}
 async function loadHomeSettings(){try{const j=await api('/api/admin/home');const h=j.home||{};

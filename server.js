@@ -74,7 +74,7 @@ if(!Array.isArray(db.activity)) db.activity=[];
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:''};
 if(db.settings.bkashNumber==null)db.settings.bkashNumber='';if(db.settings.nagadNumber==null)db.settings.nagadNumber='';
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
-if(!Array.isArray(db.teachers)||!db.teachers.length) db.teachers=[
+if(!Array.isArray(db.teachers)) db.teachers=[
  {id:'t1',name:'Teacher',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
  {id:'t2',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
  {id:'t3',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''}];
@@ -147,22 +147,25 @@ async function pushRemoteState(snapshot){
 }
 let saveTimer=null, saveChain=Promise.resolve();
 function queueRemoteSave(snapshot){
-  saveChain = saveChain.then(()=>pushRemoteState(snapshot))
-    .catch(e=>{ storageState.lastError=e.message; console.log('DURABLE SAVE FAILED:', e.message); });
-  return saveChain;
+  const p = saveChain.then(()=>pushRemoteState(snapshot));
+  // Chain itself never stays rejected (later saves still run), but the
+  // returned promise rejects so callers that await it (teacher save,
+  // flushSave) learn the durable write failed instead of claiming success.
+  saveChain = p.catch(e=>{ storageState.lastError=e.message; console.log('DURABLE SAVE FAILED:', e.message); });
+  return p;
 }
 function save(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{
   const snapshot = JSON.stringify(db,null,1);
   writeLocalCache(snapshot);
-  if(DURABLE) queueRemoteSave(snapshot);
+  if(DURABLE) queueRemoteSave(snapshot).catch(()=>{});
 }, 50); }
 async function flushSave(){
-  if(saveTimer){ clearTimeout(saveTimer); saveTimer=null;
-    const snapshot = JSON.stringify(db,null,1);
-    writeLocalCache(snapshot);
-    if(DURABLE) queueRemoteSave(snapshot);
-  }
-  await saveChain;
+  // Always snapshot the CURRENT db (a caller may have mutated it without
+  // calling save() first, e.g. teacher add) and await the durable write.
+  if(saveTimer){ clearTimeout(saveTimer); saveTimer=null; }
+  const snapshot = JSON.stringify(db,null,1);
+  writeLocalCache(snapshot);
+  if(DURABLE) await queueRemoteSave(snapshot);
 }
 const MIME = {'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp',
   '.mp4':'video/mp4','.webm':'video/webm','.pdf':'application/pdf','.mp3':'audio/mpeg',
@@ -444,7 +447,7 @@ function secHeaders(req){
 }
 function send(res, code, obj){ const b=JSON.stringify(obj);
   res.writeHead(code,{'Content-Type':'application/json',...secHeaders(res._req),
-    'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache'});
+    'Cache-Control':'no-store, no-cache, must-revalidate, max-age=0','Pragma':'no-cache','Expires':'0'});
   res.end(b); }
 // In-memory rate limiter (single Render instance). Keyed by IP + bucket.
 const rateBuckets=new Map();
@@ -1440,11 +1443,18 @@ const server = http.createServer(async (req,res)=>{
         if(b.id){const t=db.teachers.find(x=>x.id===b.id); if(!t) return send(res,404,{error:'Teacher not found.'});
           Object.assign(t,data); if(photo)t.photo=photo;}
         else db.teachers.push({id:'t'+crypto.randomBytes(5).toString('hex'),...data,photo:photo||''});
-        save(); return send(res,200,{teachers:db.teachers}); }
+        logActivity('teacher','admin',(b.id?'Teacher edited: ':'Teacher added: ')+name);
+        // Confirm durable storage BEFORE replying: a deploy/restart right
+        // after adding a teacher must never lose the new card.
+        try{ await flushSave(); }catch(e){ return send(res,500,{error:'Teacher could not be saved permanently. Please try again.'}); }
+        return send(res,200,{teachers:db.teachers,saved:true}); }
       if (p==='/api/admin/teachers/delete' && req.method==='POST'){
         const {id}=await body(req); const i=db.teachers.findIndex(t=>t.id===id);
         if(i<0) return send(res,404,{error:'Teacher not found.'});
-        db.teachers.splice(i,1); save(); return send(res,200,{teachers:db.teachers}); }
+        const gone=db.teachers.splice(i,1)[0];
+        logActivity('teacher','admin','Teacher deleted: '+gone.name);
+        try{ await flushSave(); }catch(e){ return send(res,500,{error:'Teacher delete could not be saved permanently. Please try again.'}); }
+        return send(res,200,{teachers:db.teachers,saved:true}); }
       if (p==='/api/admin/home' && req.method==='GET')
         return send(res,200,{home:db.home,teachers:db.teachers});
       if (p==='/api/admin/home' && req.method==='POST'){
