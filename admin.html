@@ -68,6 +68,13 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
 <div id="activityList">Loading...</div></div>
+<div class="card"><h2>Send Notice to All Students 🔔</h2>
+<p class="hint">One Send tap: every app user gets the notice on the bell icon, phone notification (if permission allowed), and announcement email to their registered Gmail. Example: new course launch, live class time, exam suggestion.</p>
+<input id="noticeTitle" placeholder="Notice title, e.g. New Course Launched!">
+<textarea id="noticeMsg" rows="4" placeholder="Write the notice message for all students..."></textarea>
+<button class="big" id="noticeSendBtn" onclick="sendNotice()">Send Notice to All</button>
+<div id="noticeResult" class="hint"></div><div class="err" id="noticeErr"></div>
+<h3>Sent Notices</h3><div id="noticeList">Loading...</div></div>
 <div class="card"><h2>Contact Settings</h2>
 <p class="hint">WhatsApp number and email shown in the app under "Contact with us". Students tap to chat on WhatsApp or send email.</p>
 <label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
@@ -203,7 +210,7 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadNotices();loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
 let allUsers=[],allCourses=[],curFilter='all';
 let allProducts=[],editProductId='',productPhotoData='';
 function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
@@ -213,6 +220,24 @@ function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
  img.src=URL.createObjectURL(f);}
 $('prPhoto').onchange=()=>readImg($('prPhoto'),d=>{productPhotoData=d;
  $('prPhotoPreview').src=d;$('prPhotoPreview').style.display=d?'block':'none';});
+
+async function loadNotices(){try{const j=await api('/api/admin/notices');
+ $('noticeList').innerHTML=(j.notices&&j.notices.length)?j.notices.map(n=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
+  <b>${esc(n.title)}</b><br><small>${esc(new Date(n.createdAt).toLocaleString())} • Read by ${n.readCount} • Email sent ${n.emailSent}/${n.emailTotal}${n.emailFailed?' • failed '+n.emailFailed:''}</small>
+  <div style="white-space:pre-wrap;margin:6px 0">${esc(n.message)}</div>
+  <button class="bad" onclick="if(confirm('Delete this notice?'))delNotice('${n.id}')">Delete</button></div>`).join(''):'<p>No notice sent yet.</p>';
+}catch(e){$('noticeList').textContent=e.message;}}
+async function sendNotice(){const title=$('noticeTitle').value.trim(),message=$('noticeMsg').value.trim();
+ $('noticeErr').textContent='';$('noticeResult').textContent='';
+ if(!title||!message){$('noticeErr').textContent='Write a notice title and message.';return;}
+ if(!confirm('Send this notice to ALL students (app + phone notification + Gmail)?'))return;
+ $('noticeSendBtn').disabled=true;$('noticeResult').textContent='Sending...';
+ try{const j=await api('/api/admin/notices',{method:'POST',body:JSON.stringify({title,message})});
+  $('noticeResult').textContent=j.message;$('noticeTitle').value='';$('noticeMsg').value='';
+  loadNotices();loadActivity();setTimeout(loadNotices,4000);
+ }catch(e){$('noticeErr').textContent=e.message;}
+ $('noticeSendBtn').disabled=false;}
+async function delNotice(id){try{await api('/api/admin/notices/delete',{method:'POST',body:JSON.stringify({id})});loadNotices();}catch(e){alert(e.message);}}
 async function loadProducts(){try{const j=await api('/api/admin/products');
  allProducts=j.products||[];
  $('prList').innerHTML=allProducts.length?allProducts.map(pr=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">

@@ -59,6 +59,8 @@ if(!Array.isArray(db.lessons)) db.lessons=[];
 if(!Array.isArray(db.suggestions)) db.suggestions=[];
 if(!Array.isArray(db.activationCodes)) db.activationCodes=[];
 if(!Array.isArray(db.messages)) db.messages=[];
+if(!Array.isArray(db.notices)) db.notices=[];
+db.notices.forEach(n=>{if(!Array.isArray(n.readBy))n.readBy=[];if(!Array.isArray(n.deletedBy))n.deletedBy=[];});
 if(!Array.isArray(db.activity)) db.activity=[];
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
@@ -284,6 +286,26 @@ function welcomeMailHtml(name){
     <div style="margin:18px auto;padding:16px;max-width:380px;background:#eef5fa;border-radius:14px;color:#12284b;font-size:15px;line-height:1.7">
       📚 ভিডিও ক্লাস &nbsp;•&nbsp; 📝 নোট &nbsp;•&nbsp; 💬 Help চ্যাট</div>
     <p style="font-size:14px;color:#333;margin:0">শুভকামনা রইলো!<br><b>— Teacher, Schooling</b></p>`);
+}
+
+function escHtml(x){return String(x==null?'':x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function noticeMailHtml(title,message){return schoolingMailHtml(escHtml(title),
+ `<p style="font-size:16px;color:#333;line-height:1.8;margin:0 0 14px;text-align:left;white-space:pre-wrap">${escHtml(message)}</p>
+  <p style="font-size:14px;color:#555;line-height:1.7;margin:0">Open the Schooling app and tap the bell icon to read this notice.<br><b>— Teacher, Schooling</b></p>`);}
+function pubNotice(n,email){return {id:n.id,title:n.title,message:n.message,createdAt:n.createdAt,
+  read:(n.readBy||[]).includes(email)};}
+async function emailNoticeToAll(notice){
+  const emails=Object.keys(db.users||{}).filter(e=>/@gmail\.com$/i.test(e));
+  notice.emailTotal=emails.length; notice.emailSent=0; notice.emailFailed=0; save();
+  if(!hasMailProvider()){notice.emailFailed=emails.length;save();return;}
+  for(let i=0;i<emails.length;i+=5){
+    await Promise.all(emails.slice(i,i+5).map(async em=>{
+      try{await sendMailTo(em,'Schooling: '+notice.title,
+        notice.title+'\n\n'+notice.message+'\n\nOpen the Schooling app and tap the bell icon to read this notice.\n— Teacher, Schooling',
+        noticeMailHtml(notice.title,notice.message)); notice.emailSent++;}
+      catch(e){notice.emailFailed++; console.log('notice mail failed',em,e.message);}
+    })); save();
+  }
 }
 async function sendBrevo(to,subject,text,html){
   const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',
@@ -637,6 +659,34 @@ const server = http.createServer(async (req,res)=>{
         message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Teacher approves.',
         user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
     }
+
+    // ---- Notices (Teacher announcements) ----
+    if (p==='/api/notices' && req.method==='GET'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const list=(db.notices||[]).filter(n=>!(n.deletedBy||[]).includes(me.email)).slice(0,100).map(n=>pubNotice(n,me.email));
+      return send(res,200,{notices:list,unread:list.filter(n=>!n.read).length});
+    }
+    if (p==='/api/notices/read' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req); const ids=Array.isArray(b.ids)?b.ids:null;
+      (db.notices||[]).forEach(n=>{ if(!Array.isArray(n.deletedBy))n.deletedBy=[];
+        if(!(n.deletedBy||[]).includes(me.email)&&(!ids||ids.includes(n.id))&&!n.readBy.includes(me.email)) n.readBy.push(me.email); });
+      save(); const unread=(db.notices||[]).filter(n=>!(n.deletedBy||[]).includes(me.email)&&!n.readBy.includes(me.email)).length;
+      return send(res,200,{ok:true,unread});
+    }
+    if (p==='/api/notices/delete' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const b=await body(req); const ids=Array.isArray(b.ids)?b.ids:(b.id?[b.id]:[]);
+      if(!ids.length) return send(res,400,{error:'Notice not found.'});
+      let found=false;
+      (db.notices||[]).forEach(n=>{ if(ids.includes(n.id)){ found=true;
+        if(!Array.isArray(n.deletedBy))n.deletedBy=[];
+        if(!n.deletedBy.includes(me.email)) n.deletedBy.push(me.email);
+        if(!n.readBy.includes(me.email)) n.readBy.push(me.email); } });
+      if(!found) return send(res,404,{error:'Notice not found.'});
+      save(); const unread=(db.notices||[]).filter(n=>!(n.deletedBy||[]).includes(me.email)&&!n.readBy.includes(me.email)).length;
+      return send(res,200,{ok:true,unread});
+    }
     // ---- Help chat: one thread per student account ----
     if (p==='/api/help/unread' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -784,6 +834,31 @@ const server = http.createServer(async (req,res)=>{
         const id=decodeURIComponent(p.slice('/api/admin/activity/'.length));
         db.activity=(db.activity||[]).filter(a=>a.id!==id); save();
         return send(res,200,{ok:true});}
+
+      if (p==='/api/admin/notices' && req.method==='GET')
+        return send(res,200,{notices:(db.notices||[]).slice(0,100).map(n=>({id:n.id,title:n.title,message:n.message,
+          createdAt:n.createdAt,readCount:(n.readBy||[]).length,emailTotal:n.emailTotal||0,
+          emailSent:n.emailSent||0,emailFailed:n.emailFailed||0}))});
+      if (p==='/api/admin/notices' && req.method==='POST'){
+        const b=await body(req);
+        const title=String(b.title||'').trim().slice(0,160);
+        const message=String(b.message||'').trim().slice(0,3000);
+        if(!title||!message) return send(res,400,{error:'Write a notice title and message.'});
+        const notice={id:crypto.randomBytes(8).toString('hex'),title,message,
+          createdAt:new Date().toISOString(),readBy:[],deletedBy:[],emailTotal:0,emailSent:0,emailFailed:0};
+        db.notices.unshift(notice); if(db.notices.length>200)db.notices.length=200;
+        logActivity('notice','admin','Teacher sent notice: '+title);
+        save();
+        emailNoticeToAll(notice).catch(e=>console.log('notice email batch failed',e.message));
+        return send(res,200,{ok:true,notice:{id:notice.id,title,message,createdAt:notice.createdAt},
+          emailTotal:Object.keys(db.users||{}).length,
+          message:'Notice sent to all students in the app. Announcement email is sending to all registered Gmails.'});
+      }
+      if (p==='/api/admin/notices/delete' && req.method==='POST'){
+        const b=await body(req);
+        db.notices=(db.notices||[]).filter(n=>n.id!==b.id); save();
+        return send(res,200,{ok:true});
+      }
       if (p==='/api/admin/settings' && req.method==='GET')
         return send(res,200,{settings:db.settings});
       if (p==='/api/admin/settings' && req.method==='POST'){
