@@ -54,6 +54,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 #helpPhotoPreview{display:none;margin-top:8px}#helpPhotoPreview img{max-height:140px;border-radius:10px}
 .chathead{display:flex;align-items:center;gap:10px}.chathead h3{flex:1;margin:8px 0}
 .bubble{border-radius:18px}.bubble.student{border-bottom-left-radius:5px}.bubble.admin{border-bottom-right-radius:5px}
+.sumgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:12px 0}
+.sumbox{background:#12284b;color:#fff;border-radius:14px;padding:14px;text-align:center}
+.sumbox b{display:block;font-size:28px;color:#ffc857}.sumbox span{font-size:13px;font-weight:700}
+.sumbox.light{background:#eef3f8;color:#12284b}.sumbox.light b{color:#12284b}
+.quicknav{display:flex;flex-wrap:wrap;gap:8px}.quicknav a{background:#e8eef2;color:#0b3d5c;text-decoration:none;font-weight:800;border-radius:999px;padding:9px 13px}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
 <main>
@@ -65,11 +70,16 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 </div>
 <div id="panel" style="display:none">
 <div class="card" style="display:flex;justify-content:space-between;align-items:center"><b>Admin Panel</b><button class="bad" onclick="logout()">Logout</button></div>
-<div class="card"><h2>Updates</h2>
+<div class="card" id="summaryCard"><h2>Summary</h2>
+<p class="hint">Account, verified, course buyer, approved, pending, blocked and taka hisab - all in one place.</p>
+<button class="ghost" onclick="loadSummary()">Refresh Summary</button>
+<div id="summaryBox">Loading...</div>
+<div class="quicknav"><a href="#summaryCard">Summary</a><a href="#updatesCard">Updates</a><a href="#noticeCard">Notice</a><a href="#coursesCard">Courses</a><a href="#productsCard">Shop</a><a href="#studentsCard">Students</a><a href="#appControlCard">App Control</a></div></div>
+<div class="card" id="updatesCard"><h2>Updates</h2>
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
 <div id="activityList">Loading...</div></div>
-<div class="card"><h2>Send Notice to All Students 🔔</h2>
+<div class="card" id="noticeCard"><h2>Send Notice to All Students 🔔</h2>
 <p class="hint">One Send tap: every app user gets the notice on the bell icon, phone notification (if permission allowed), and announcement email to their registered Gmail. Example: new course launch, live class time, exam suggestion.</p>
 <input id="noticeTitle" placeholder="Notice title, e.g. New Course Launched!">
 <textarea id="noticeMsg" rows="4" placeholder="Write the notice message for all students..."></textarea>
@@ -104,7 +114,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <textarea id="liveNote" rows="2" placeholder="Live class note"></textarea>
 <button class="big" onclick="saveHome()">Save Home Videos &amp; Live Class</button>
 <div class="err" id="hvErr"></div></div>
-<div class="card"><h2>Courses</h2><p class="hint">Edit or Delete any running course here. Changes auto-update in the app. Delete removes it from students but keeps enrollments, proofs and lessons safe; Restore brings it back.</p>
+<div class="card" id="coursesCard"><h2>Courses</h2><p class="hint">Edit or Delete any running course here. Changes auto-update in the app. Delete removes it from students but keeps enrollments, proofs and lessons safe; Restore brings it back.</p>
 <input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
 <input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
 <input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260">
@@ -114,7 +124,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Course book cover photo <input id="cCover" type="file" accept="image/*"></label><img id="cCoverPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="addCourse()">Add Course</button>
 <div class="err" id="cErr"></div><div id="cList"></div></div>
-<div class="card"><h2>Shop Products</h2>
+<div class="card" id="productsCard"><h2>Shop Products</h2>
 <p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit or Delete any product here. Changes auto-update in the app. Delete keeps past orders safe; Restore brings it back.</p>
 <input id="prName" placeholder="Product name, e.g. RAC Book">
 <input id="prPrice" type="number" placeholder="Price (taka), e.g. 300">
@@ -159,7 +169,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="sendbtn" onclick="sendHelpReply()">Send</button>
 </div>
 </div></div>
-<div class="card"><h2>Students</h2>
+<div class="card" id="studentsCard"><h2>Students</h2>
 <p class="hint">Students who signed up but did not buy the course are in the <b>Did Not Buy</b> tab - tap the phone number to call, or tap WhatsApp to chat.</p>
 <div class="tabs" id="tabs"></div><div id="users">Loading...</div></div>
 <div class="card"><h2>Add New Lesson (Auto Update in App)</h2>
@@ -188,7 +198,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <input id="vFile" type="file" accept="video/mp4,video/webm">
 <button class="big" onclick="addVideo()">Add Video</button>
 <div class="err" id="vErr"></div><div id="vList"></div></div>
-<div class="card"><h2>App Control</h2>
+<div class="card" id="appControlCard"><h2>App Control</h2>
 <p class="hint"><b>Maintenance / App OFF:</b> students see a maintenance screen with your message and cannot use the app. This admin panel keeps working. <b>Slow Mode:</b> student app responses are delayed on purpose (video/file streaming is not delayed). Both settings are saved permanently and survive server/app updates.</p>
 <p id="acState" class="hint">Loading...</p>
 <label>Maintenance message (shown to students) <input id="acMessage" placeholder="Schooling is under maintenance. Please try again later."></label>
@@ -218,7 +228,21 @@ async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-T
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadNotices();loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadSummary();loadNotices();loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+async function loadSummary(){try{const j=await api('/api/admin/summary'),s=j.summary;
+ const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
+ $('summaryBox').innerHTML=`<div class="sumgrid">
+ ${box(s.totalAccounts,'Total Accounts')}${box(s.verified,'Verified')}${box(s.unverified,'Not Verified',1)}
+ ${box(s.buyers,'Course Buyers')}${box(s.approved,'Approved')}${box(s.pendingStudents,'Pending Approval',1)}
+ ${box(s.didNotBuy,'Did Not Buy',1)}${box(s.blocked,'Blocked',1)}${box(s.activeCourses,'Running Courses',1)}
+ ${box(s.productOrders,'Product Orders',1)}</div>
+ <h3>Taka Hisab</h3><div class="sumgrid">
+ ${box('৳'+s.courseTaka,'Course Taka')}${box('৳'+s.productTaka,'Shop Taka',1)}
+ ${box('৳'+s.totalTaka,'Total Taka')}${box('৳'+s.pendingTaka,'Pending Taka',1)}</div>
+ <p class="hint">Course taka is estimated from approved buyers × current course price. Free/old-price approvals may differ.</p>
+ <table><tr><th>Course</th><th>Price</th><th>Buyers</th><th>Pending</th><th>Taka</th></tr>
+ ${s.courses.map(c=>`<tr><td>${esc(c.name)}${c.deleted?' (Deleted)':''}</td><td>৳${c.price}</td><td>${c.buyers}</td><td>${c.pending}</td><td>৳${c.estimatedTaka}</td></tr>`).join('')}</table>`;
+ }catch(e){$('summaryBox').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
 let allUsers=[],allCourses=[],curFilter='all';
 let allProducts=[],editProductId='',productPhotoData='';
 function readImg(input,cb){const f=input.files[0];if(!f){cb('');return;}
@@ -423,8 +447,8 @@ function renderUsers(){
    <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${(allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}]).map(c=>{
      const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
      return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
-     <span class="badge ${e.status}">${({pending:'Pending',proof_pending:'Proof Pending',code_pending:'Code Pending Approval',approved:'Approved',rejected:'Rejected'}[e.status]||e.status)}</span><br>
-     ${e.activationCode?`<br><span class="lbl">Activation code</span><br><b>${esc(e.activationCode)}</b><br>`:''}
+     <span class="badge ${e.status}">${({pending:'Did Not Buy / Not Paid',proof_pending:'Paid - Proof Pending Approval',code_pending:'Code Used - Pending Approval',approved:'Paid / Approved',rejected:'Rejected'}[e.status]||e.status)}</span><br>
+     ${e.activationCode?`<br><span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
      ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
      <button class="ghost" onclick="act('${u.email}','reject','${c.id}')">Reject</button></div>`;}).join('')}</td>
@@ -443,7 +467,7 @@ async function viewProof(email,courseId,btn){
   img.className='proof'; img.src=URL.createObjectURL(b);
   btn.replaceWith(img);}
 async function act(email,action,courseId){await api('/api/admin/action',{method:'POST',
-  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();}
+  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();loadSummary();}
 let allCodes=[];
 async function loadCodes(){try{const j=await api('/api/admin/codes');
   allCodes=j.codes||[];
@@ -454,7 +478,7 @@ async function loadCodes(){try{const j=await api('/api/admin/codes');
     <td>${esc((allCourses.find(x=>x.id===c.courseId)||{}).name||c.courseId)}</td>
     <td>${new Date(c.createdAt).toLocaleString()}</td>
     <td><span class="badge ${c.status}">${({unused:'Unused',used:'Used - Pending Approval',approved:'Approved'}[c.status]||c.status)}</span></td>
-    <td>${esc(c.usedBy||'—')}</td>
+    <td>${c.usedBy?esc(((allUsers.find(u=>u.email===c.usedBy)||{}).profile||{}).name||'')+'<br>'+esc(c.usedBy)+(c.usedAt?'<br><small>'+new Date(c.usedAt).toLocaleString()+'</small>':''):'—'}</td>
     <td>${c.status==='unused'?`<button class="bad" onclick="if(confirm('Delete this unused code?'))delCode('${esc(c.code)}')">Delete</button>`:''}</td></tr>`).join('')+'</table>'
    :'<p>No codes generated yet.</p>';
  }catch(e){$('gErr').textContent=e.message;}}

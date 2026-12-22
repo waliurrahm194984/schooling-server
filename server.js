@@ -916,6 +916,38 @@ const server = http.createServer(async (req,res)=>{
     const isAdmin = auth && auth.admin;
     if (p.startsWith('/api/admin/')){
       if(!isAdmin) return send(res,401,{error:'Admin login required'});
+      if (p==='/api/admin/summary' && req.method==='GET'){
+        const users=Object.values(db.users||{});
+        const courseRows=(db.courses||[]).map(c=>{
+          const es=users.map(u=>enrollment(u,c.id));
+          const approved=es.filter(e=>e.status==='approved').length;
+          const pending=es.filter(e=>['proof_pending','code_pending'].includes(e.status)).length;
+          return {id:c.id,name:c.name,price:c.price||0,oldPrice:c.oldPrice||null,deleted:!!c.deletedAt,
+            buyers:approved,pending,estimatedTaka:approved*(c.price||0),pendingTaka:pending*(c.price||0)};});
+        const buyers=new Set(),approvedStudents=new Set();
+        let approvedEnrollments=0,pendingEnrollments=0;
+        users.forEach(u=>{(db.courses||[]).forEach(c=>{const s=enrollment(u,c.id).status;
+          if(s==='approved'){approvedEnrollments++;buyers.add(u.email);approvedStudents.add(u.email);}
+          if(['proof_pending','code_pending'].includes(s))pendingEnrollments++;});});
+        const orders=db.productOrders||[];
+        const courseTaka=courseRows.reduce((a,c)=>a+c.estimatedTaka,0);
+        const productTaka=orders.reduce((a,o)=>a+(o.price||0),0);
+        return send(res,200,{summary:{
+          totalAccounts:users.length,
+          verified:users.filter(u=>u.verified!==false).length,
+          unverified:users.filter(u=>u.verified===false).length,
+          buyers:buyers.size,approved:approvedStudents.size,approvedEnrollments,
+          pending:pendingEnrollments,
+          pendingStudents:users.filter(u=>Object.values(u.enrollments||{}).some(e=>['proof_pending','code_pending'].includes(e.status))).length,
+          didNotBuy:users.filter(u=>!u.blocked&&u.verified!==false&&!Object.values(u.enrollments||{}).some(e=>['approved','proof_pending','code_pending'].includes(e.status))).length,
+          blocked:users.filter(u=>u.blocked).length,
+          activeCourses:(db.courses||[]).filter(c=>!c.deletedAt).length,
+          totalCourses:(db.courses||[]).length,
+          activeProducts:(db.products||[]).filter(x=>!x.deletedAt).length,
+          productOrders:orders.length,
+          courseTaka,productTaka,totalTaka:courseTaka+productTaka,
+          pendingTaka:courseRows.reduce((a,c)=>a+c.pendingTaka,0),
+          courses:courseRows}});}
       if (p==='/api/admin/activity' && req.method==='GET')
         return send(res,200,{activity:(db.activity||[]).slice(0,200)});
       if (p==='/api/admin/activity/clear' && req.method==='POST'){
