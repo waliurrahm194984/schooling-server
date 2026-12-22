@@ -144,7 +144,7 @@ async function sendBrevo(to,subject,text,html){
   return true;
 }
 function sendMailTo(to,subject,text,html){
-  if(process.env.BREVO_API_KEY) return sendBrevo(to,subject,text,html);
+  if(process.env.MAILJET_API_KEY&&(process.env.MAILJET_SECRET_KEY||process.env.MAILJET_SECRET))return(async()=>{const mjFrom=process.env.MAILJET_SENDER||'schoolingedu057@gmail.com';const mjSecret=process.env.MAILJET_SECRET_KEY||process.env.MAILJET_SECRET;const mjAuth=Buffer.from(process.env.MAILJET_API_KEY+':'+mjSecret).toString('base64');const mjRes=await fetch('https://api.mailjet.com/v3.1/send',{method:'POST',signal:AbortSignal.timeout(10000),headers:{'Content-Type':'application/json',Authorization:'Basic '+mjAuth},body:JSON.stringify({Messages:[{From:{Email:mjFrom,Name:'Schooling'},To:[{Email:to}],Subject:subject,TextPart:text||'',HTMLPart:html||text||''}]})});if(!mjRes.ok)throw new Error('Mailjet '+mjRes.status+': '+(await mjRes.text()).slice(0,300));return true;})(); if(process.env.BREVO_API_KEY) return sendBrevo(to,subject,text,html);
   if(!process.env.SMTP_HOST) return Promise.resolve(false);
   return sendSmtpTo(to,subject,text,html).then(()=>true);
 }
