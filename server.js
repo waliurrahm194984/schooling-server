@@ -63,9 +63,13 @@ if(!Array.isArray(db.activity)) db.activity=[];
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
 if(!Array.isArray(db.teachers)||!db.teachers.length) db.teachers=[
- {id:'t1',name:'Waliur Sir',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'DUET (placeholder - edit from admin)',photo:''},
+ {id:'t1',name:'Teacher',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
  {id:'t2',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
  {id:'t3',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''}];
+(db.teachers||[]).forEach(t=>{ if(t.name==='Waliur Sir') t.name='Teacher';
+  if(t.intro) t.intro=t.intro.replace(/Waliur Sir/g,'Teacher');
+  if(t.studiedAt&&t.studiedAt.indexOf('DUET')===0) t.studiedAt='Studied at: (placeholder - edit from admin)'; });
+if(db.codeSettings&&db.codeSettings.suffix==='WALIUR') db.codeSettings.suffix='TEACHER';
 if(!db.home) db.home={};
 db.home={servicesVideoUrl:'',accountVideoUrl:'',buyVideoUrl:'',servicesVideoFile:'',accountVideoFile:'',buyVideoFile:'',
  liveClass:{title:'Live Class',time:'Time will be announced soon',link:'',note:'Live class link and time will appear here.'},...db.home};
@@ -76,7 +80,7 @@ if(!Array.isArray(db.products)||!db.products.length) db.products=[
  {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
 if(!Array.isArray(db.productOrders)) db.productOrders=[];
-if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'WALIUR'};
+if(!db.codeSettings) db.codeSettings={prefix:'RAC',suffix:'TEACHER'};
 if(!db.appControl||typeof db.appControl!=='object') db.appControl={};
 db.appControl={maintenance:false,maintenanceMessage:'Schooling is under maintenance. Please try again later.',slowMode:false,slowDelayMs:2000,updatedAt:null,...db.appControl};
 db.appControl.slowDelayMs=Math.min(5000,Math.max(500,parseInt(db.appControl.slowDelayMs)||2000));
@@ -279,7 +283,7 @@ function welcomeMailHtml(name){
     Login to the Schooling app, choose your course, and start learning.</p>
     <div style="margin:18px auto;padding:16px;max-width:380px;background:#eef5fa;border-radius:14px;color:#12284b;font-size:15px;line-height:1.7">
       📚 ভিডিও ক্লাস &nbsp;•&nbsp; 📝 নোট &nbsp;•&nbsp; 💬 Help চ্যাট</div>
-    <p style="font-size:14px;color:#333;margin:0">শুভকামনা রইলো!<br><b>— Waliur Sir, Schooling</b></p>`);
+    <p style="font-size:14px;color:#333;margin:0">শুভকামনা রইলো!<br><b>— Teacher, Schooling</b></p>`);
 }
 async function sendBrevo(to,subject,text,html){
   const r=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',
@@ -480,7 +484,7 @@ const server = http.createServer(async (req,res)=>{
       if(!u.deviceId&&dev)u.deviceId=dev;
       u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
-      if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Waliur Sir',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
+      if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Teacher',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
       return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
     }
@@ -630,7 +634,7 @@ const server = http.createServer(async (req,res)=>{
       syncLegacy(me); save();
       notify('Schooling: activation code used', me.email+' used code '+code+' for '+course.name+'. Pending your approval in the admin panel.');
       return send(res,200,{ok:true,pending:e.status!=='approved',
-        message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Waliur approves.',
+        message:e.status==='approved'?'Course unlocked.':'Activation code accepted. Pending approval - this course will unlock after Teacher approves.',
         user:pubUser(me),courses:db.courses.map(c=>pubCourse(c,me))});
     }
     // ---- Help chat: one thread per student account ----
