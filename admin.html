@@ -168,7 +168,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="big" onclick="saveHome()">Save Home Videos &amp; Live Class</button>
 <div class="err" id="hvErr"></div></div>
 <div class="card" id="coursesCard"><h2>Courses</h2><p class="hint">Edit or Delete any running course here. Changes auto-update in the app. Delete removes it from students but keeps enrollments, proofs and lessons safe; Restore brings it back.</p>
-<input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
+<h3>Running Courses — tap Edit to add chapter-wise videos</h3><input id="cSearch" type="search" placeholder="Search courses..." oninput="renderCourseList()"><label>Department filter <select id="cDeptFilter" onchange="renderCourseList()"><option value="">All Departments</option><option value="">All Departments</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label><div id="cList"></div><h3>Add New Course</h3><input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
 <div class="accesstoggle"><button type="button" id="cAddBuy" class="active" onclick="setAccessType('cAdd','buy')">Buy</button><button type="button" id="cAddFree" class="freebtn" onclick="setAccessType('cAdd','free')">Free</button><button type="button" id="cAddComing" class="comingbtn" onclick="setAccessType('cAdd','coming')">Coming Soon</button></div><input type="hidden" id="cAddAccess" value="buy">
 <div class="pricefields-cAdd"><input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
 <input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260"></div>
@@ -180,7 +180,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <textarea id="cDesc" rows="4" placeholder="Course details: what is included, how it is taught (shown when student taps the course)"></textarea>
 <label>Course book cover photo <input id="cCover" type="file" accept="image/*"></label><img id="cCoverPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="addCourse()">Add Course</button>
-<div class="err" id="cErr"></div><input id="cSearch" type="search" placeholder="Search courses..." oninput="renderCourseList()"><label>Department filter <select id="cDeptFilter" onchange="renderCourseList()"><option value="">All Departments</option><option value="">All Departments</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label><div id="cList"></div></div>
+<div class="err" id="cErr"></div></div>
 <div class="card" id="productsCard"><h2>Shop Products</h2>
 <p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit or Delete any product here. Changes auto-update in the app. Delete keeps past orders safe; Restore brings it back.</p>
 <div id="prForm"><h3 id="prFormTitle">Add Product</h3>
@@ -525,8 +525,20 @@ async function loadActivity(silent){try{const j=await api('/api/admin/activity')
  }catch(e){if(!silent)$('activityList').textContent=e.message;}}
 async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'DELETE'});loadActivity();}catch(e){alert(e.message);}}
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
-function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('cSearch').value:'').trim().toLowerCase(),df=$('cDeptFilter')?$('cDeptFilter').value:'';if(df)shown=shown.filter(c=>(c.department||'')===df);if(q)shown=shown.filter(c=>(c.name+' '+(c.department||'')).toLowerCase().includes(q));const totalShown=shown.length;shown=shown.slice(0,50);
-  $('cList').innerHTML=shown.length?'<h3>'+segLabel(adminSegment)+' courses ('+totalShown+')</h3>'+(totalShown>50?'<p class="hint">Showing first 50 - search or filter to find a course.</p>':'')+shown.map(c=>
+
+function courseContentHtml(cid){const items=[...(allLessons||[]).filter(l=>(l.courseId||'rac')===cid).map(l=>({t:l.title,ch:+l.chapter||1,k:'Lesson'})),...(allVideos||[]).filter(v=>(v.courseId||'rac')===cid).map(v=>({t:v.title,ch:+v.chapter||1,k:'Class Video'}))].sort((a,b)=>a.ch-b.ch);
+ if(cid==='rac'&&!items.length)return '<p>15 bundled RAC videos (Chapters 1-6) + new lessons will show here.</p>';
+ return items.length?items.map(x=>'<p><b>Chapter '+x.ch+':</b> '+esc(x.t)+' <small>'+x.k+'</small></p>').join(''):'<p>No video yet. Add Chapter 1 video above.</p>';}
+async function addCourseVideo(id){try{const payload={title:document.getElementById('cvtitle-'+id).value.trim(),url:document.getElementById('cvurl-'+id).value.trim(),courseId:id,chapter:parseInt(document.getElementById('cvchapter-'+id).value)||1};const f=document.getElementById('cvfile-'+id).files[0];
+ if(f){if(f.size>60*1024*1024)throw new Error('Video over 60MB, use URL.');payload.fileData=await readFile(f);payload.fileName=f.name;}
+ await api('/api/admin/videos',{method:'POST',body:JSON.stringify(payload)});await loadVideos();await loadCourses();alert('Video added. Students will see it under Chapter '+payload.chapter+' automatically.');}catch(e){alert(e.message);}}
+async function addCourseLesson(id){try{const payload={title:document.getElementById('cvtitle-'+id).value.trim(),url:document.getElementById('cvurl-'+id).value.trim(),courseId:id,chapter:parseInt(document.getElementById('cvchapter-'+id).value)||1,noteImages:[]};const f=document.getElementById('cvfile-'+id).files[0];
+ if(f){if(f.size>60*1024*1024)throw new Error('Video over 60MB, use URL.');payload.fileData=await readFile(f);}
+ for(const nf of document.getElementById('cvnotes-'+id).files)payload.noteImages.push(await readFile(nf));
+ const pf=document.getElementById('cvpdf-'+id).files[0];if(pf)payload.notePdf=await readFile(pf);
+ await api('/api/admin/lessons',{method:'POST',body:JSON.stringify(payload)});await loadLessons();await loadCourses();alert('Lesson added. Students will see it under Chapter '+payload.chapter+' automatically.');}catch(e){alert(e.message);}}
+function renderCourseList(){let shown=allCourses.slice();const q=($('cSearch')?$('cSearch').value:'').trim().toLowerCase(),df=$('cDeptFilter')?$('cDeptFilter').value:'';if(df)shown=shown.filter(c=>(c.department||'')===df);if(q)shown=shown.filter(c=>(c.name+' '+(c.department||'')).toLowerCase().includes(q));const totalShown=shown.length;shown=shown.slice(0,50);
+  $('cList').innerHTML=shown.length?'<h3>All Running Courses ('+totalShown+')</h3>'+(totalShown>50?'<p class="hint">Showing first 50 - search or filter to find a course.</p>':'')+shown.map(c=>
    `<div style="margin:12px 0"><img loading="lazy" decoding="async" src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b>${c.deletedAt?' <span class="badge blocked">Deleted from app</span>':''}<br>${courseAccess(c)==='coming'?'<span class="comingbadge">Coming Soon</span>':(c.isFree?'<span class="freebadge">FREE</span>':((c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:'')+'<b>'+c.price+' taka</b>'))}${c.category==='english'?' · <b>English</b>':(c.semester?' · <b>Semester '+c.semester+'</b>':'')}
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
     <button class="ghost" onclick="toggleCourseEdit('${c.id}')">Edit</button>
@@ -543,8 +555,20 @@ function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('
    <input id="cnagad-${c.id}" value="${esc(c.ownNagad!=null?c.ownNagad:(c.nagad||''))}" placeholder="Nagad number (optional)"></div>
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
    <button class="big" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button>
+   <h4>Add Video / Lesson — Chapter-wise (like RAC)</h4>
+   <p class="hint">Chapter 1 dile student-ra prothom oddhay-e dekhbe, Chapter 2 dile ditiyo oddhay-e. Video auto app-e chole jabe.</p>
+   <input id="cvtitle-${c.id}" placeholder="Video / lesson title">
+   <label>Chapter <input id="cvchapter-${c.id}" type="number" min="1" max="100" value="1"></label>
+   <input id="cvurl-${c.id}" placeholder="Video URL https://... (or upload file below)">
+   <label>Video file <input id="cvfile-${c.id}" type="file" accept="video/mp4,video/webm"></label>
+   <label>Note images <input id="cvnotes-${c.id}" type="file" accept="image/*" multiple></label>
+   <label>Note PDF <input id="cvpdf-${c.id}" type="file" accept="application/pdf"></label>
+   <button class="big" onclick="addCourseLesson('${c.id}')">Add Lesson (video + note)</button>
+   <button class="ghost" onclick="addCourseVideo('${c.id}')">Add Class Video only</button>
+   <div id="cvmsg-${c.id}" class="hint"></div>
+   <h4>Videos in this course (chapter-wise)</h4><div>${courseContentHtml(c.id)}</div>
    <button class="ghost" onclick="toggleCourseEdit('${c.id}')">Cancel Edit</button></div></div>`).join('')
-   :'<p>No course in this segment yet.</p>';
+   :'<p>No course yet.</p>';
   renderSegmentView();}
 async function loadCourses(){try{const j=await api('/api/admin/courses');allCourses=j.courses||[];renderCourseList();renderPendingApprovals();
   const active=allCourses.filter(c=>!c.deletedAt);
@@ -752,7 +776,7 @@ function renderVideos(){const ids=segmentCourses().map(c=>c.id);const videos=all
    `<p><b>${esc(v.title)}</b> <small>Chapter ${v.chapter||1} · ${esc((allCourses.find(c=>c.id===(v.courseId||'rac'))||{}).name||v.courseId||'rac')} · ${new Date(v.createdAt).toLocaleString()}</small>
     <button class="bad" onclick="delVideo('${v.id}')">Delete</button></p>`).join('')
    :'<p>No class video in this segment yet.</p>';renderSegmentView();}
-async function loadVideos(){const {videos}=await api('/api/admin/videos');allVideos=videos||[];renderVideos();}
+async function loadVideos(){const {videos}=await api('/api/admin/videos');allVideos=videos||[];renderVideos();if(allCourses.length)renderCourseList();}
 async function delVideo(id){await api('/api/admin/videos/delete',{method:'POST',
   body:JSON.stringify({id})});loadVideos();}
 function readFile(f){return new Promise((res,rej)=>{const r=new FileReader();
@@ -772,7 +796,7 @@ function renderLessons(){const ids=segmentCourses().map(c=>c.id);const lessons=a
   `<p><b>${esc(l.title)}</b> <small>Chapter ${l.chapter} · ${esc((allCourses.find(c=>c.id===(l.courseId||'rac'))||{}).name||l.courseId||'rac')}</small>
    <button class="bad" onclick="delLesson('${l.id}')">Delete</button></p>`).join('')
   :'<p>No lesson in this segment yet.</p>';renderSegmentView();}
-async function loadLessons(){try{const {lessons}=await api('/api/admin/lessons');allLessons=lessons||[];renderLessons();}catch(e){}}
+async function loadLessons(){try{const {lessons}=await api('/api/admin/lessons');allLessons=lessons||[];renderLessons();if(allCourses.length)renderCourseList();}catch(e){}}
 async function delLesson(id){await api('/api/admin/lessons/delete',{method:'POST',body:JSON.stringify({id})});loadLessons();}
 async function addLesson(){try{$('lErr').textContent='Uploading...';
  const payload={title:$('lTitle').value.trim(),url:$('lUrl').value.trim(),courseId:$('lCourse').value||'rac',chapter:parseInt($('lChapter').value)||1,noteImages:[]};
