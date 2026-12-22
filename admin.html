@@ -59,11 +59,12 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <main>
 <div class="card" id="loginCard">
 <h2>Admin Login</h2>
-<input id="pw" type="password" placeholder="Admin password">
+<input id="pw" type="password" placeholder="Admin password" autocomplete="current-password">
 <div class="err" id="err"></div>
 <button class="big" onclick="login()">Login</button>
 </div>
 <div id="panel" style="display:none">
+<div class="card" style="display:flex;justify-content:space-between;align-items:center"><b>Admin Panel</b><button class="bad" onclick="logout()">Logout</button></div>
 <div class="card"><h2>Updates</h2>
 <p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages.</p>
 <button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
@@ -201,15 +202,22 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 </div>
 </main>
 <script>
-let tok=localStorage.getItem('adminTok')||'';
+localStorage.removeItem('adminTok'); // purge old persistent token: fresh password each browser session
+let tok=sessionStorage.getItem('adminTok')||'';
+const IDLE_MS=30*60*1000;let lastActive=+(sessionStorage.getItem('adminLastActive')||0);
+function touch(){lastActive=Date.now();if(tok)sessionStorage.setItem('adminLastActive',String(lastActive));}
+function logout(msg){tok='';sessionStorage.removeItem('adminTok');sessionStorage.removeItem('adminLastActive');localStorage.removeItem('adminTok');$('panel').style.display='none';$('loginCard').style.display='block';$('pw').value='';if(msg)$('err').textContent=msg;}
+['click','keydown','touchstart'].forEach(ev=>document.addEventListener(ev,()=>{if(tok)touch();},{passive:true}));
+setInterval(()=>{if(tok&&Date.now()-lastActive>IDLE_MS)logout('Session expired. Please login again.');},30000);
+if(tok&&(!lastActive||Date.now()-lastActive>IDLE_MS)){tok='';sessionStorage.removeItem('adminTok');sessionStorage.removeItem('adminLastActive');}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(p,opts={}){const r=await fetch(p,{...opts,headers:{'Content-Type':'application/json',
   ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
-  const j=await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||r.status); return j;}
+  const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok)touch(); return j;}
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
-  tok=j.token;localStorage.setItem('adminTok',tok);show();}catch(e){$('err').textContent=e.message;}}
+  tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
 function show(){loadNotices();loadAppControl();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
 let allUsers=[],allCourses=[],curFilter='all';
 let allProducts=[],editProductId='',productPhotoData='';

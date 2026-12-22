@@ -244,7 +244,7 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || '';
 
 const b64u = b => Buffer.from(b).toString('base64url');
 function sign(payload){ const now=Date.now();
-  const life=payload.admin?12*3600e3:90*864e5;
+  const life=payload.admin?30*60e3:90*864e5;
   const p=b64u(JSON.stringify({...payload, iat:now, exp:now+life}));
   const s=crypto.createHmac('sha256',SECRET).update(p).digest('base64url'); return p+'.'+s; }
 function verify(tok){ if(!tok) return null; const [p,s]=String(tok).split('.'); if(!p||!s) return null;
@@ -253,7 +253,7 @@ function verify(tok){ if(!tok) return null; const [p,s]=String(tok).split('.'); 
   try{ const o=JSON.parse(Buffer.from(p,'base64url'));
     const now=Date.now(); if(!o.exp||o.exp<=now) return null;
     const iat=o.iat||(o.exp-365*864e5); // legacy tokens: infer issue time
-    const maxAge=o.admin?12*3600e3:90*864e5;
+    const maxAge=o.admin?30*60e3:90*864e5;
     return (now-iat<=maxAge)?o:null; }catch(e){return null;} }
 function hashPw(pw){ pw=String(pw||'').slice(0,128); const salt=crypto.randomBytes(16).toString('hex');
   return salt+':'+crypto.scryptSync(pw,salt,64).toString('hex'); }
@@ -570,7 +570,7 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/health') return send(res,200,{ok:true,storage:storageState.mode,durable:DURABLE});
     if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html',...secHeaders(req)}); return res.end('<h2>Schooling server is running.</h2>'); }
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
-      'Cache-Control':'no-store','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
+      'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Robots-Tag':'noindex, nofollow','Cross-Origin-Opener-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
 
     if (p==='/api/signup' && req.method==='POST'){
@@ -911,7 +911,7 @@ const server = http.createServer(async (req,res)=>{
       if(!rateOk(req,'adminlogin',10,15*60e3)) return send(res,429,{error:'Too many attempts. Please wait and try again.'});
       const {password}=await body(req);
       if(!checkAdminPassword(password)) return send(res,401,{error:'Wrong password'});
-      return send(res,200,{token:sign({admin:true})});
+      return send(res,200,{token:sign({admin:true}),expiresInSec:1800});
     }
     const isAdmin = auth && auth.admin;
     if (p.startsWith('/api/admin/')){
