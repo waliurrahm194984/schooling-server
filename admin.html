@@ -59,6 +59,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 .sumbox b{display:block;font-size:28px;color:#ffc857}.sumbox span{font-size:13px;font-weight:700}
 .sumbox.light{background:#eef3f8;color:#12284b}.sumbox.light b{color:#12284b}
 .quicknav{display:flex;flex-wrap:wrap;gap:8px}#segmentTabs{gap:5px}#segmentTabs .tab{padding:6px 9px;font-size:12.5px}.segcourse{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;margin:7px 0;border-radius:12px}.segbox{border:1.5px solid #d7e3ec;border-radius:14px;padding:14px;margin:14px 0;background:#fbfdff}
+.accesstoggle{display:flex;gap:8px;margin:8px 0}.accesstoggle button{flex:1;background:#e8eef2;color:#0b3d5c;padding:12px}.accesstoggle button.active{background:#0b3d5c;color:#fff}.accesstoggle button.freebtn.active{background:#1a7f37}.freebadge{background:#d3f2dd;color:#14532d;border-radius:99px;padding:2px 10px;font-weight:800}
 .quicknav a{background:#e8eef2;color:#0b3d5c;text-decoration:none;font-weight:800;border-radius:999px;padding:9px 13px}
 </style></head><body>
 <header><div class="brand"><span class="brandmark" aria-hidden="true"><svg viewBox="0 0 64 64" role="img"><path d="M32 11 61 25 32 39 3 25Z" fill="#ffc857"/><path d="M16 33v12c0 7 32 7 32 0V33L32 41Z" fill="#e6a817"/><path d="M56 28v17" stroke="#ffc857" stroke-width="4" stroke-linecap="round"/><circle cx="56" cy="49" r="4" fill="#ffc857"/></svg></span><div><h1 class="wordmark">School<span>ing</span> Admin</h1><div class="brandtag">Learn &bull; Grow &bull; Succeed</div></div></div></header>
@@ -92,9 +93,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div id="noticeResult" class="hint"></div><div class="err" id="noticeErr"></div>
 <h3>Sent Notices</h3><div id="noticeList">Loading...</div></div>
 <div class="card"><h2>Contact Settings</h2>
-<p class="hint">WhatsApp number and email shown in the app under "Contact with us". Students tap to chat on WhatsApp or send email.</p>
+<p class="hint">WhatsApp, email, and global bKash/Nagad numbers. Global payment numbers show on every course and product in the app automatically (a course/product own number, if set, is used instead). Edit anytime - no app update needed.</p>
 <label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
+<label>bKash Number (all courses/products) <input id="bkashSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
+<label>Nagad Number (all courses/products) <input id="nagadSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <button class="btn" onclick="saveWaSetting()">Save Contact Settings</button>
 <div id="waSettingMsg" class="hint"></div></div>
 <div class="card"><h2>Teacher Panel (Home)</h2>
@@ -121,15 +124,17 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="err" id="hvErr"></div></div>
 <div class="card" id="coursesCard"><h2>Courses</h2><p class="hint">Edit or Delete any running course here. Changes auto-update in the app. Delete removes it from students but keeps enrollments, proofs and lessons safe; Restore brings it back.</p>
 <input id="cName" placeholder="Course name, e.g. Machine Shop-2 Course">
-<input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
-<input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260">
+<div class="accesstoggle"><button type="button" id="cAddBuy" class="active" onclick="setAccessType('cAdd','buy')">Buy</button><button type="button" id="cAddFree" class="freebtn" onclick="setAccessType('cAdd','free')">Free</button></div><input type="hidden" id="cAddAccess" value="buy">
+<div class="pricefields-cAdd"><input id="cPrice" type="number" placeholder="Price (taka), e.g. 100">
+<input id="cOldPrice" type="number" placeholder="Old price (taka, optional), e.g. 260"></div>
+<label>Department <select id="cDepartment"><option value="">No department</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label>
 <label>Segment <select id="cSemester"><option value="">General / No segment</option><option value="1">Semester 1</option><option value="2">Semester 2</option><option value="3">Semester 3</option><option value="4">Semester 4</option><option value="5">Semester 5</option><option value="6">Semester 6</option><option value="7">Semester 7</option><option value="8">Semester 8</option><option value="english">English</option></select></label>
-<input id="cBkash" placeholder="bKash number for this course (optional)">
-<input id="cNagad" placeholder="Nagad number for this course (optional)">
+<div class="pricefields-cAdd"><input id="cBkash" placeholder="bKash number for this course (optional)">
+<input id="cNagad" placeholder="Nagad number for this course (optional)"></div>
 <textarea id="cDesc" rows="4" placeholder="Course details: what is included, how it is taught (shown when student taps the course)"></textarea>
 <label>Course book cover photo <input id="cCover" type="file" accept="image/*"></label><img id="cCoverPreview" style="display:none;max-width:260px;border-radius:10px;margin:6px 0">
 <button class="big" onclick="addCourse()">Add Course</button>
-<div class="err" id="cErr"></div><div id="cList"></div></div>
+<div class="err" id="cErr"></div><input id="cSearch" type="search" placeholder="Search courses..." oninput="renderCourseList()"><label>Department filter <select id="cDeptFilter" onchange="renderCourseList()"><option value="">All Departments</option><option value="">All Departments</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label><div id="cList"></div></div>
 <div class="card" id="productsCard"><h2>Shop Products</h2>
 <p class="hint">Products in the app Shop, like the RAC Book and Schooling Logo Jersey. Students tap Buy, pay with bKash/Nagad and send payment proof from Documents. Edit or Delete any product here. Changes auto-update in the app. Delete keeps past orders safe; Restore brings it back.</p>
 <input id="prName" placeholder="Product name, e.g. RAC Book">
@@ -245,10 +250,12 @@ async function loadSummary(){try{const j=await api('/api/admin/summary'),s=j.sum
  <h3>Taka Hisab</h3><div class="sumgrid">
  ${box('৳'+s.courseTaka,'Course Taka')}${box('৳'+s.productTaka,'Shop Taka',1)}
  ${box('৳'+s.totalTaka,'Total Taka')}${box('৳'+s.pendingTaka,'Pending Taka',1)}</div>
- <p class="hint">Course taka is estimated from approved buyers × current course price. Free/old-price approvals may differ.</p>
+ <p class="hint">Course taka is exact: each approval saves the course price at approval time, so later price changes do not change past hisab.</p>
  <table><tr><th>Course</th><th>Price</th><th>Buyers</th><th>Pending</th><th>Taka</th></tr>
- ${s.courses.map(c=>`<tr><td>${esc(c.name)}${c.deleted?' (Deleted)':''}</td><td>৳${c.price}</td><td>${c.buyers}</td><td>${c.pending}</td><td>৳${c.estimatedTaka}</td></tr>`).join('')}</table>`;
+ ${s.courses.map(c=>`<tr><td>${esc(c.name)}${c.deleted?' (Deleted)':''}</td><td>${c.isFree?'<span class="freebadge">FREE</span>':'৳'+c.price}</td><td>${c.buyers}</td><td>${c.pending}</td><td>৳${c.estimatedTaka}</td></tr>`).join('')}</table>`;
  }catch(e){$('summaryBox').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
+function setAccessType(prefix,type){const h=document.getElementById(prefix+'Access');if(h)h.value=type;const b=document.getElementById(prefix+'Buy'),f=document.getElementById(prefix+'Free');if(b)b.classList.toggle('active',type==='buy');if(f)f.classList.toggle('active',type==='free');document.querySelectorAll('.pricefields-'+prefix).forEach(w=>w.style.display=type==='free'?'none':'block');}
+function accessToggleHtml(prefix,isFree){return '<div class="accesstoggle"><button type="button" id="'+prefix+'Buy" class="'+(isFree?'':'active')+'" onclick="setAccessType(\''+prefix+'\',\'buy\')">Buy</button><button type="button" id="'+prefix+'Free" class="freebtn'+(isFree?' active':'')+'" onclick="setAccessType(\''+prefix+'\',\'free\')">Free</button></div><input type="hidden" id="'+prefix+'Access" value="'+(isFree?'free':'buy')+'">';}
 let allUsers=[],allCourses=[],curFilter='all',adminSegment='all',allVideos=[],allLessons=[],segmentLiveClasses={},selectedAdminCourse='';
 function segLabel(seg){return seg==='all'?'All':seg==='english'?'English':'Semester '+seg;}
 function courseInSegment(c,seg){seg=seg||adminSegment;if(seg==='all')return true;if(seg==='english')return c.category==='english';return c.category!=='english'&&+c.semester===+seg;}
@@ -264,8 +271,8 @@ function renderSegmentView(){const el=$('segmentView');if(!el)return;const cs=se
  const selContent=sel?content.filter(x=>x.c===sel.id):[];
  const selStuds=sel?allUsers.filter(u=>{const e=(u.enrollments||{})[sel.id];return e&&['approved','proof_pending','code_pending'].includes(e.status);}):[];
  el.innerHTML='<h2 style="color:#12284b">'+segLabel(adminSegment)+' Page</h2><p class="hint">'+cs.length+' course(s) · '+content.length+' content item(s) · '+studs.length+' student(s). Everything added here auto-updates in the app for this segment only.</p>'
- +'<div class="segbox"><h3>Add Course to '+segLabel(adminSegment)+'</h3><input id="segCourseName" placeholder="Course name"><input id="segCoursePrice" type="number" placeholder="Price (taka)"><input id="segCourseOld" type="number" placeholder="Old price (optional)"><textarea id="segCourseDesc" rows="2" placeholder="Course details"></textarea><button class="big" onclick="addSegmentCourse()">Add Course</button></div>'
- +'<h3>Courses in '+segLabel(adminSegment)+' (tap a course)</h3>'+(cs.length?cs.map(c=>'<button class="segcourse" onclick="openAdminCourse(\''+c.id+'\')"><b>'+esc(c.name)+'</b><br><small>Buyers '+(c.buyers||0)+' · Pending '+(c.proofPending||0)+(c.deletedAt?' · Deleted':'')+' · Tap to upload videos</small></button>').join(''):'<p>No course in this segment yet.</p>')
+ +'<div class="segbox"><h3>Add Course to '+segLabel(adminSegment)+'</h3><input id="segCourseName" placeholder="Course name"><label>Department <select id="segDepartment"><option value="">No department</option><option>Mechanical</option><option>Electrical</option><option>Computer</option><option>Power</option><option>Civil</option><option>Electronics</option><option>Architecture</option><option>Textile</option><option>Automobile</option><option>Other</option></select></label>'+accessToggleHtml('segAdd',false)+'<div class="pricefields-segAdd"><input id="segCoursePrice" type="number" placeholder="Price (taka)"><input id="segCourseOld" type="number" placeholder="Old price (optional)"></div><textarea id="segCourseDesc" rows="2" placeholder="Course details"></textarea><button class="big" onclick="addSegmentCourse()">Add Course</button></div>'
+ +'<h3>Courses in '+segLabel(adminSegment)+' (tap a course)</h3>'+(cs.length?cs.map(c=>'<button class="segcourse" onclick="openAdminCourse(\''+c.id+'\')"><b>'+esc(c.name)+'</b><br><small>'+(c.isFree?'FREE · ':'')+'Buyers '+(c.buyers||0)+' · Pending '+(c.proofPending||0)+(c.deletedAt?' · Deleted':'')+' · Tap to upload videos</small></button>').join(''):'<p>No course in this segment yet.</p>')
  +(sel?'<div class="segbox" id="adminCoursePage"><h3>'+esc(sel.name)+'</h3><p class="hint">Upload videos/lessons for this course here. Students see them automatically in the app.</p>'
    +'<h4>Add Video / Lesson</h4><input id="segTitle" placeholder="Video / lesson title"><input id="segChapter" type="number" min="1" max="10" value="1" placeholder="Chapter (for lesson)"><input id="segUrl" placeholder="Video URL https://... (or upload file below)"><label>Video file <input id="segFile" type="file" accept="video/mp4,video/webm"></label><label>Note images <input id="segNotes" type="file" accept="image/*" multiple></label><label>Note PDF <input id="segPdf" type="file" accept="application/pdf"></label>'
    +'<button class="big" onclick="addSegmentLesson()">Add Lesson (video + note)</button><button class="ghost" onclick="addSegmentVideo()">Add Class Video only</button>'
@@ -275,7 +282,7 @@ function renderSegmentView(){const el=$('segmentView');if(!el)return;const cs=se
  +'<h4>All Students in '+segLabel(adminSegment)+'</h4>'+(studs.length?studs.map(u=>'<p><b>'+esc((u.profile||{}).name||u.email)+'</b> · '+esc(u.email)+' · '+esc((u.profile||{}).phone||'')+'</p>').join(''):'<p>No student in this segment yet.</p>')
  +'<div class="err" id="segErr"></div>';}
 function openAdminCourse(id){selectedAdminCourse=id;renderSegmentView();const e=$('adminCoursePage');if(e)e.scrollIntoView({behavior:'smooth',block:'start'});}
-async function addSegmentCourse(){try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({name:$('segCourseName').value.trim(),price:+$('segCoursePrice').value||0,oldPrice:+$('segCourseOld').value||null,description:$('segCourseDesc').value.trim(),segment:adminSegment})});await loadCourses();}catch(e){alert(e.message);}}
+async function addSegmentCourse(){try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({name:$('segCourseName').value.trim(),isFree:($('segAddAccess')&&$('segAddAccess').value==='free'),price:+$('segCoursePrice').value||0,oldPrice:+$('segCourseOld').value||null,description:$('segCourseDesc').value.trim(),segment:adminSegment,department:($('segDepartment')?$('segDepartment').value:'')})});await loadCourses();}catch(e){alert(e.message);}}
 async function addSegmentVideo(){const sel=selectedAdminCourse;if(!sel)return alert('Tap a course first.');
  try{const payload={title:$('segTitle').value.trim(),url:$('segUrl').value.trim(),courseId:sel};const f=$('segFile').files[0];
  if(f){if(f.size>60*1024*1024)throw new Error('Video over 60MB, use URL.');payload.fileData=await readFile(f);payload.fileName=f.name;}
@@ -393,11 +400,13 @@ async function saveHome(){try{$('hvErr').textContent='Saving...';
  await api('/api/admin/home',{method:'POST',body:JSON.stringify(body)});
  $('hvErr').textContent='Home videos and live class saved.';loadHomeSettings();
  }catch(e){$('hvErr').textContent=e.message;}}
+const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electronics','Architecture','Textile','Automobile','Other'];
+function departmentOptions(c){return '<option value="">No department</option>'+DEPARTMENTS.map(d=>'<option'+(c&&c.department===d?' selected':'')+'>'+d+'</option>').join('');}
 function semesterOptions(c){const cur=(c&&c.category==='english')?'english':(c&&c.semester?String(c.semester):'');let h='<option value="">General / No segment</option>';for(let i=1;i<=8;i++)h+='<option value="'+i+'"'+(cur===String(i)?' selected':'')+'>Semester '+i+'</option>';h+='<option value="english"'+(cur==='english'?' selected':'')+'>English</option>';return h;}
 async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  const v=k=>document.getElementById(k+'-'+id).value.trim();
- try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,price:+v('cprice')||0,
-  oldPrice:+v('coldp')||null,segment:v('csem'),bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
+ try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,isFree:(document.getElementById('cEdit-'+id+'Access')||{}).value==='free',price:+v('cprice')||0,
+  oldPrice:+v('coldp')||null,department:v('cdept'),segment:v('csem'),bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
   $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
 async function loadActivity(){try{const j=await api('/api/admin/activity');
   const icons={profile:'✎',signup:'👤',proof:'🧾',code:'🔑',help:'💬',verify:'✉'};
@@ -407,17 +416,18 @@ async function loadActivity(){try{const j=await api('/api/admin/activity');
  }catch(e){$('activityList').textContent=e.message;}}
 async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'DELETE'});loadActivity();}catch(e){alert(e.message);}}
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
-function renderCourseList(){const shown=segmentCourses();
-  $('cList').innerHTML=shown.length?'<h3>'+segLabel(adminSegment)+' courses</h3>'+shown.map(c=>
-   `<div style="margin:12px 0"><img src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b>${c.deletedAt?' <span class="badge blocked">Deleted from app</span>':''}<br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>${c.category==='english'?' · <b>English</b>':(c.semester?' · <b>Semester '+c.semester+'</b>':'')}
+function renderCourseList(){let shown=segmentCourses();const q=($('cSearch')?$('cSearch').value:'').trim().toLowerCase(),df=$('cDeptFilter')?$('cDeptFilter').value:'';if(df)shown=shown.filter(c=>(c.department||'')===df);if(q)shown=shown.filter(c=>(c.name+' '+(c.department||'')).toLowerCase().includes(q));const totalShown=shown.length;shown=shown.slice(0,50);
+  $('cList').innerHTML=shown.length?'<h3>'+segLabel(adminSegment)+' courses ('+totalShown+')</h3>'+(totalShown>50?'<p class="hint">Showing first 50 - search or filter to find a course.</p>':'')+shown.map(c=>
+   `<div style="margin:12px 0"><img loading="lazy" decoding="async" src="${esc(c.cover||'')}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b>${c.deletedAt?' <span class="badge blocked">Deleted from app</span>':''}<br>${c.isFree?'<span class="freebadge">FREE</span>':((c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:'')+'<b>'+c.price+' taka</b>')}${c.category==='english'?' · <b>English</b>':(c.semester?' · <b>Semester '+c.semester+'</b>':'')}
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
     ${c.deletedAt?`<button class="ghost" onclick="restoreCourse('${c.id}')">Restore</button>`:`<button class="bad" onclick="confirmDelCourse('${c.id}')">Delete</button>`}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
    <input id="cname-${c.id}" value="${esc(c.name)}" placeholder="Course name">
-   <input id="cprice-${c.id}" type="number" value="${c.price}" placeholder="Price (taka)">
-   <input id="coldp-${c.id}" type="number" value="${c.oldPrice||''}" placeholder="Old price (taka, optional)">
-   <label>Segment <select id="csem-${c.id}">${semesterOptions(c)}</select></label>
-   <input id="cbkash-${c.id}" value="${esc(c.bkash||'')}" placeholder="bKash number (optional)">
-   <input id="cnagad-${c.id}" value="${esc(c.nagad||'')}" placeholder="Nagad number (optional)">
+   ${accessToggleHtml('cEdit-'+c.id,!!c.isFree)}
+   <div class="pricefields-cEdit-${c.id}" style="display:${c.isFree?'none':'block'}"><input id="cprice-${c.id}" type="number" value="${c.price}" placeholder="Price (taka)">
+   <input id="coldp-${c.id}" type="number" value="${c.oldPrice||''}" placeholder="Old price (taka, optional)"></div>
+   <label>Department <select id="cdept-${c.id}">${departmentOptions(c)}</select></label><label>Segment <select id="csem-${c.id}">${semesterOptions(c)}</select></label>
+   <div class="pricefields-cEdit-${c.id}" style="display:${c.isFree?'none':'block'}"><input id="cbkash-${c.id}" value="${esc(c.bkash||'')}" placeholder="bKash number (optional)">
+   <input id="cnagad-${c.id}" value="${esc(c.nagad||'')}" placeholder="Nagad number (optional)"></div>
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
    <button class="ghost" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button></div>`).join('')
    :'<p>No course in this segment yet.</p>';
@@ -438,14 +448,14 @@ document.addEventListener('change',e=>{if(e.target.id==='cCover'&&e.target.files
  readCover(e.target.files[0],d=>{newCoverData=d;$('cCoverPreview').src=d;$('cCoverPreview').style.display='block';});});
 async function changeCover(id,input){if(!input.files[0])return;const c=allCourses.find(x=>x.id===id);if(!c)return;
  readCover(input.files[0],async d=>{try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify(
-  {id:c.id,name:c.name,price:c.price,oldPrice:c.oldPrice,segment:c.category==='english'?'english':(c.semester||''),bkash:c.bkash||'',nagad:c.nagad||'',cover:d})});
+  {id:c.id,name:c.name,isFree:!!c.isFree,price:c.price,oldPrice:c.oldPrice,segment:c.category==='english'?'english':(c.semester||''),bkash:c.bkash||'',nagad:c.nagad||'',cover:d})});
   $('cErr').textContent='Cover updated.';loadCourses();}catch(e){$('cErr').textContent=e.message;}});}
 async function addCourse(){try{$('cErr').textContent='';
   await api('/api/admin/courses',{method:'POST',body:JSON.stringify({
-    name:$('cName').value.trim(),price:+$('cPrice').value||0,
-    oldPrice:+$('cOldPrice').value||null,segment:$('cSemester').value,bkash:$('cBkash').value.trim(),nagad:$('cNagad').value.trim(),description:$('cDesc').value.trim(),cover:newCoverData})});
+    name:$('cName').value.trim(),isFree:$('cAddAccess').value==='free',price:+$('cPrice').value||0,
+    oldPrice:+$('cOldPrice').value||null,department:$('cDepartment').value,segment:$('cSemester').value,bkash:$('cBkash').value.trim(),nagad:$('cNagad').value.trim(),description:$('cDesc').value.trim(),cover:newCoverData})});
   $('cDesc').value='';$('cName').value='';$('cPrice').value='';$('cOldPrice').value='';$('cSemester').value='';$('cBkash').value='';$('cNagad').value='';$('cCover').value='';newCoverData='';$('cCoverPreview').style.display='none';
-  $('cErr').textContent='Course added.';loadCourses();
+  setAccessType('cAdd','buy');$('cErr').textContent='Course added.';loadCourses();
  }catch(e){$('cErr').textContent=e.message;}}
 function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
  if(confirm('Delete "'+c.name+'" from the app?\n\nStudents will no longer see, buy or open it. Buyers: '+(c.buyers||0)+', proof pending: '+(c.proofPending||0)+'.\nEnrollments, payment proofs and lessons stay safe in admin. You can Restore it later.'))delCourse(id);}
@@ -494,7 +504,7 @@ function renderUsers(){const segIds=segmentCourses().map(c=>c.id);
    <td>${u.blocked?'<span class="badge blocked">Blocked</span><br>':''}${(segmentCourses().length?segmentCourses():(adminSegment==='all'&&allCourses.length?allCourses:[{id:'rac',name:'RAC Course'}])).map(c=>{
      const e=(u.enrollments||{})[c.id]||{status:'pending',hasProof:false};
      return `<div style="margin-bottom:10px"><b>${esc(c.name)}</b><br>
-     <span class="badge ${e.status}">${({pending:'Did Not Buy / Not Paid',proof_pending:'Paid - Proof Pending Approval',code_pending:'Code Used - Pending Approval',approved:'Paid / Approved',rejected:'Rejected'}[e.status]||e.status)}</span><br>
+     <span class="badge ${e.status}">${({pending:'Did Not Buy / Not Paid',proof_pending:'Paid - Proof Pending Approval',code_pending:'Code Used - Pending Approval',approved:(c.isFree?'Free / Approved':'Paid / Approved'),rejected:'Rejected'}[e.status]||e.status)}</span><br>
      ${e.activationCode?`<br><span class="lbl">Code used by this student</span><br><b>${esc(e.activationCode)}</b><br>`:''}${e.proofAt?`<span class="lbl">Payment proof sent</span><br>${new Date(e.proofAt).toLocaleString()}<br>`:''}${e.approvedAt?`<span class="lbl">Approved at</span><br>${new Date(e.approvedAt).toLocaleString()}<br>`:''}
      ${e.hasProof?`<button class="ghost" onclick="viewProof('${u.email}','${c.id}',this)">View Proof</button>`:''}
      <button class="ok" onclick="act('${u.email}','approve','${c.id}')">Approve</button>
@@ -670,7 +680,7 @@ async function toggleRecord(){
 
 if(tok) show();
 
-async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';}catch(e){}}
+async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';document.getElementById('bkashSetting').value=(j.settings&&j.settings.bkashNumber)||'';document.getElementById('nagadSetting').value=(j.settings&&j.settings.nagadNumber)||'';}catch(e){}}
 let appControl={maintenance:false,slowMode:false,slowDelayMs:2000,maintenanceMessage:''};
 function renderAppControl(){
   $('acState').innerHTML='Maintenance: <b>'+(appControl.maintenance?'ON (app OFF for students)':'OFF')+'</b> · Slow Mode: <b>'+(appControl.slowMode?('ON ('+(appControl.slowDelayMs/1000)+'s delay)'):'OFF')+'</b>';
@@ -691,10 +701,10 @@ function toggleSlowMode(){
   saveAppControl({slowMode:!appControl.slowMode,slowDelayMs:parseInt($('acDelay').value)||2000},
     appControl.slowMode?'Slow Mode OFF. App is fast again.':'Slow Mode ON. Student app responses are delayed.');}
 async function saveWaSetting(){const v=document.getElementById('waSetting').value.trim();const em=document.getElementById('emailSetting').value.trim();
- try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em})});
+ try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em,bkashNumber:document.getElementById('bkashSetting').value.trim(),nagadNumber:document.getElementById('nagadSetting').value.trim()})});
  document.getElementById('waSetting').value=j.settings.whatsappNumber||'';
  document.getElementById('emailSetting').value=j.settings.contactEmail||'';
- document.getElementById('waSettingMsg').textContent='Saved. Students will see this contact info in the app.';}
+ document.getElementById('bkashSetting').value=j.settings.bkashNumber||'';document.getElementById('nagadSetting').value=j.settings.nagadNumber||'';document.getElementById('waSettingMsg').textContent='Saved. Contact and payment numbers auto-update in the app for all courses/products.';}
  catch(e){document.getElementById('waSettingMsg').textContent=e.message;}}
 
 </script></body></html>

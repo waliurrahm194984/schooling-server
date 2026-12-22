@@ -34,7 +34,7 @@ const SB_KEY = (process.env.SUPABASE_SERVICE_KEY||'').trim();
 const SB_BUCKET = (process.env.SUPABASE_BUCKET||'schooling-files').trim();
 const DURABLE = !!(SB_URL && SB_KEY);
 const storageState = {mode: DURABLE?'supabase':'local', lastSavedAt:null, lastError:null};
-let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
+let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:''}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
 try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
 function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
   if(db.activity.length>1000)db.activity.length=1000;}
@@ -50,12 +50,14 @@ function syncLegacy(u){ const e=enrollment(u,'rac');
   u.status=e.status; u.proofFile=e.proofFile; u.proofAt=e.proofAt; u.approvedAt=e.approvedAt; }
 const cleanSemester=v=>{const n=parseInt(v,10);return n>=1&&n<=8?n:null;};
 const cleanCategory=v=>['english','semester','general'].includes(String(v||'').toLowerCase())?String(v).toLowerCase():null;
+const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electronics','Architecture','Textile','Automobile','Other'];
+const cleanDepartment=v=>DEPARTMENTS.find(d=>d.toLowerCase()===String(v||'').trim().toLowerCase())||'';
 function normalizeDb(){
 if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
 if(!Array.isArray(db.courses)) db.courses=[];
 if(!db.courses.find(c=>c.id==='rac'))
   db.courses.unshift({id:'rac',name:'Refrigeration and Air Conditioning (RAC) Course',
-    price:100,oldPrice:260,semester:3,category:'semester',bkash:'',nagad:'',createdAt:new Date().toISOString()});
+    price:100,oldPrice:260,isFree:false,semester:3,category:'semester',department:'Mechanical',bkash:'',nagad:'',createdAt:new Date().toISOString()});
 if(!Array.isArray(db.videos)) db.videos=[];
 if(!Array.isArray(db.lessons)) db.lessons=[];
 if(!Array.isArray(db.suggestions)) db.suggestions=[];
@@ -64,7 +66,8 @@ if(!Array.isArray(db.messages)) db.messages=[];
 if(!Array.isArray(db.notices)) db.notices=[];
 db.notices.forEach(n=>{if(!Array.isArray(n.readBy))n.readBy=[];if(!Array.isArray(n.deletedBy))n.deletedBy=[];});
 if(!Array.isArray(db.activity)) db.activity=[];
-if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com'};
+if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:''};
+if(db.settings.bkashNumber==null)db.settings.bkashNumber='';if(db.settings.nagadNumber==null)db.settings.nagadNumber='';
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
 if(!Array.isArray(db.teachers)||!db.teachers.length) db.teachers=[
  {id:'t1',name:'Teacher',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
@@ -80,7 +83,7 @@ db.home={servicesVideoUrl:'',accountVideoUrl:'',buyVideoUrl:'',servicesVideoFile
 if(!db.home.liveClass) db.home.liveClass={title:'Live Class',time:'',link:'',note:''};
 if(!db.home.liveClasses||typeof db.home.liveClasses!=='object') db.home.liveClasses={};
 const RAC_DESC='Video classes and notes for Refrigeration and Air Conditioning (RAC), Chapters 1 to 6. Every topic is explained with an animation video following the book figure, with a 10-mark answer note. Chapters 7 to 10 are coming soon.';
-db.courses.forEach(c=>{c.category=cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general'));c.semester=c.category==='semester'?(cleanSemester(c.semester)||(c.id==='rac'?3:null)):null;if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
+db.courses.forEach(c=>{c.isFree=!!c.isFree;c.category=cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general'));c.semester=c.category==='semester'?(cleanSemester(c.semester)||(c.id==='rac'?3:null)):null;c.department=cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':'');if(!c.description)c.description=c.id==='rac'?RAC_DESC:'Course details will be added here. What is included and how it is taught - editable from admin.';});
 if(!Array.isArray(db.products)) db.products=[
  {id:'rac-book',name:'RAC Book',price:300,oldPrice:450,bkash:'',nagad:'',photo:'',description:'Refrigeration and Air Conditioning (RAC) course book with Schooling cover.',createdAt:new Date().toISOString()},
  {id:'schooling-jersey',name:'Schooling Logo Jersey',price:350,oldPrice:500,bkash:'',nagad:'',photo:'',description:'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.',createdAt:new Date().toISOString()}];
@@ -523,18 +526,27 @@ const cleanDeviceId = v => { const x=String(v||'').trim();
   return /^[A-Za-z0-9-]{8,80}$/.test(x)?x:null; };
 const pubEnrollments = u => { const out={};
   db.courses.forEach(c=>{ const e=enrollment(u,c.id);
-    out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,activationCode:e.activationCode||null}; });
+    out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}; });
   return out; };
 const activeCourses=()=>db.courses.filter(c=>!c.deletedAt);
 const activeProducts=()=>(db.products||[]).filter(pr=>!pr.deletedAt);
 const activeCourse=id=>db.courses.find(c=>c.id===id&&!c.deletedAt);
-const pubCourse = (c,u) => ({id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
-  semester:(cleanCategory(c.category)==='english'||cleanCategory(c.category)==='general')?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null)),category:cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general')),segment:(cleanCategory(c.category)==='english'?'english':((cleanSemester(c.semester)||(c.id==='rac'?3:null))||'')),bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
-  enrollment:u?pubEnrollments(u)[c.id]:undefined,
-  buyers:Object.values(db.users).filter(x=>enrollment(x,c.id).status==='approved').length,
-  proofPending:Object.values(db.users).filter(x=>['proof_pending','code_pending'].includes(enrollment(x,c.id).status)).length});
+const hasCourseAccess=(u,cid)=>{const c=activeCourse(cid);return !!c&&(!!c.isFree||enrollment(u,cid).status==='approved');};
+const coverUrl=c=>c.cover&&String(c.cover).startsWith('data:image/')?('/api/course-cover?id='+encodeURIComponent(c.id)+'&v='+encodeURIComponent(c.updatedAt||c.createdAt||'')):(c.cover||defaultCover(c));
+const pubCourse = (c,u,admin) => {const e=u?enrollment(u,c.id):null;const out={id:c.id,deletedAt:c.deletedAt||null,name:c.name,description:c.description||'',isFree:!!c.isFree,accessType:c.isFree?'free':'buy',price:c.price,oldPrice:c.oldPrice||null,department:cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':''),
+  semester:(cleanCategory(c.category)==='english'||cleanCategory(c.category)==='general')?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null)),category:cleanCategory(c.category)||(c.id==='rac'?'semester':(cleanSemester(c.semester)?'semester':'general')),segment:(cleanCategory(c.category)==='english'?'english':((cleanSemester(c.semester)||(c.id==='rac'?3:null))||'')),bkash:c.bkash||db.settings.bkashNumber||'',nagad:c.nagad||db.settings.nagadNumber||'',cover:coverUrl(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
+  enrollment:e?{status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,paidAmount:typeof e.paidAmount==='number'?e.paidAmount:null,activationCode:e.activationCode||null}:undefined};
+  if(admin){out.buyers=0;out.proofPending=0;for(const x of Object.values(db.users)){const s=enrollment(x,c.id).status;if(s==='approved')out.buyers++;else if(s==='proof_pending'||s==='code_pending')out.proofPending++;}}
+  return out;};
+const courseQuery=(list,url)=>{const q=String(url.searchParams.get('q')||'').trim().toLowerCase(),dept=cleanDepartment(url.searchParams.get('department')),sem=cleanSemester(url.searchParams.get('semester')),cat=cleanCategory(url.searchParams.get('category'));
+  let out=list;if(dept)out=out.filter(c=>(cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':''))===dept);
+  if(sem)out=out.filter(c=>cleanCategory(c.category)!=='english'&&cleanSemester(c.semester)===sem);
+  if(cat)out=out.filter(c=>(cleanCategory(c.category)||'general')===cat);
+  if(q)out=out.filter(c=>(c.name+' '+(c.department||'')+' '+(c.description||'')).toLowerCase().includes(q));
+  const total=out.length,limit=Math.min(200,Math.max(1,parseInt(url.searchParams.get('limit'))||total||1)),offset=Math.max(0,parseInt(url.searchParams.get('offset'))||0);
+  return {courses:out.slice(offset,offset+limit),total,offset,limit,hasMore:offset+limit<total,departments:DEPARTMENTS};};
 const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.updatedAt||pr.createdAt||null,name:(pr.id==='schooling-genji'?'Schooling Logo Jersey':pr.name),description:(pr.id==='schooling-genji'?'Premium navy jersey with gold trim, gold graduation cap and handwriting Schooling logo on the chest. Size will be confirmed by phone.':(pr.description||'')),price:pr.price,oldPrice:pr.oldPrice||null,
-  bkash:pr.bkash||'',nagad:pr.nagad||'',photo:pr.photo||((pr.id==='schooling-jersey'||pr.id==='schooling-genji')?'img/product-jersey.jpg':'img/product-book.jpg'),createdAt:pr.createdAt,
+  bkash:pr.bkash||db.settings.bkashNumber||'',nagad:pr.nagad||db.settings.nagadNumber||'',photo:pr.photo||((pr.id==='schooling-jersey'||pr.id==='schooling-genji')?'img/product-jersey.jpg':'img/product-book.jpg'),createdAt:pr.createdAt,
   orders:db.productOrders.filter(o=>o.productId===pr.id).length});
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
   blocked:!!u.blocked, verified:u.verified!==false, hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
@@ -563,7 +575,7 @@ const server = http.createServer(async (req,res)=>{
   // delay to student JSON API only - never to admin or file/video streaming.
   const ac=db.appControl||{};
   const isFilePath=/(-file\/|\/voice\/|lesson-note|suggestion-file|admin\/proof|product-proof)/.test(p);
-  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&!p.startsWith('/api/admin/')){
+  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&p!=='/api/course-cover'&&!p.startsWith('/api/admin/')){
     if(ac.maintenance) return send(res,503,{error:ac.maintenanceMessage||'Schooling is under maintenance. Please try again later.',maintenance:true});
     if(ac.slowMode&&!isFilePath) await new Promise(r=>setTimeout(r,Math.min(5000,Math.max(500,parseInt(ac.slowDelayMs)||2000))));
   }
@@ -571,6 +583,10 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/app-status') return send(res,200,{maintenance:!!ac.maintenance,
       message:ac.maintenanceMessage||'',slowMode:!!ac.slowMode,slowDelayMs:ac.slowDelayMs||2000});
     if (p==='/api/health') return send(res,200,{ok:true,storage:storageState.mode,durable:DURABLE});
+    if (p==='/api/course-cover'&&req.method==='GET'){const c=db.courses.find(x=>x.id===url.searchParams.get('id'));
+      const m=c&&String(c.cover||'').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+      if(!m)return send(res,404,{error:'Cover not found.'});
+      const buf=Buffer.from(m[2],'base64');res.writeHead(200,{'Content-Type':m[1],'Content-Length':buf.length,'Cache-Control':'public, max-age=86400, immutable',...secHeaders(req)});return res.end(buf);}
     if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html',...secHeaders(req)}); return res.end('<h2>Schooling server is running.</h2>'); }
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
       'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Robots-Tag':'noindex, nofollow','Cross-Origin-Opener-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
@@ -689,7 +705,7 @@ const server = http.createServer(async (req,res)=>{
       return send(res,200,{user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))}); }
     if (p==='/api/courses' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      return send(res,200,{courses:activeCourses().map(c=>pubCourse(c,me)),user:pubUser(me)}); }
+      const r=courseQuery(activeCourses(),url);return send(res,200,{courses:r.courses.map(c=>pubCourse(c,me)),total:r.total,offset:r.offset,limit:r.limit,hasMore:r.hasMore,departments:r.departments,user:pubUser(me)}); }
     if (p==='/api/profile' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const pr=me.profile||{};
@@ -717,6 +733,18 @@ const server = http.createServer(async (req,res)=>{
       if(changes.length)logActivity('profile',me.email,((me.profile.name||me.email))+' updated profile - '+changes.join('; '));
       save();
       return send(res,200,{ok:true,profile:{...pubProfile(me),photo:me.profile.photo},user:pubUser(me)});
+    }
+    if (p==='/api/courses/free-access' && req.method==='POST'){
+      if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
+      const {courseId}=await body(req);
+      const course=activeCourse(courseId||'rac');
+      if(!course) return send(res,404,{error:'Course not found.'});
+      if(!course.isFree) return send(res,400,{error:'This course is not free.'});
+      const e=enrollment(me,course.id);
+      if(e.status!=='approved'){ e.status='approved'; e.paidAmount=0; e.approvedAt=new Date().toISOString(); e.freeAccessAt=e.approvedAt;
+        logActivity('free',me.email,me.email+' got instant FREE access to '+course.name+'.'); }
+      syncLegacy(me); save();
+      return send(res,200,{ok:true,free:true,message:'Free course unlocked.',user:pubUser(me),courses:activeCourses().map(c=>pubCourse(c,me))});
     }
     if (p==='/api/proof' && req.method==='POST'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
@@ -851,7 +879,7 @@ const server = http.createServer(async (req,res)=>{
       return send(res,200,{teachers:db.teachers,
         home:{servicesVideo:hv('services'),buyVideo:hv('buy'),liveClass:db.home.liveClass,liveClasses:db.home.liveClasses||{}},
         courses:activeCourses().map(c=>pubCourse(c,me)),products:activeProducts().map(pubProduct),user:pubUser(me),
-        settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}}); }
+        settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com',bkashNumber:db.settings.bkashNumber||'',nagadNumber:db.settings.nagadNumber||''}}); }
     if (p.startsWith('/api/promo-file/')){
       if(!me||me.blocked) return send(res,403,{error:'locked'});
       const key=p.split('/').pop(); const file=db.home[key+'VideoFile'];
@@ -861,18 +889,18 @@ const server = http.createServer(async (req,res)=>{
       return streamFile(req,res,fp,type,'private, max-age=300'); }
     if (p==='/api/settings' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
-      return send(res,200,{settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com'}});
+      return send(res,200,{settings:{whatsappNumber:db.settings.whatsappNumber||'',contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com',bkashNumber:db.settings.bkashNumber||'',nagadNumber:db.settings.nagadNumber||''}});
     }
     if (p==='/api/videos' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const cid=url.searchParams.get('courseId')||'rac';
-      if(!activeCourse(cid)||enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      if(!hasCourseAccess(me,cid)) return send(res,403,{error:'Course is not unlocked yet.'});
       return send(res,200,{videos:db.videos.filter(v=>(v.courseId||'rac')===cid)
         .map(v=>({id:v.id,title:v.title,courseId:v.courseId||'rac',url:v.url||('/api/video-file/'+v.id),createdAt:v.createdAt}))});
     }
     if (p.startsWith('/api/video-file/')){
       const v=db.videos.find(x=>x.id===p.split('/').pop());
-      if(!me||me.blocked||!v||!activeCourse(v.courseId||'rac')||enrollment(me,v.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      if(!me||me.blocked||!v||!hasCourseAccess(me,v.courseId||'rac')) return send(res,403,{error:'locked'});
       if(!v||!v.file) return send(res,404,{error:'not found'});
       const fp=await ensureFile('videos',v.file); if(!fp) return send(res,404,{error:'not found'});
       const type=v.file.endsWith('.webm')?'video/webm':'video/mp4';
@@ -881,7 +909,7 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/api/lessons' && req.method==='GET'){
       if(!me||me.blocked) return send(res,401,{error:'Wrong password'});
       const cid=url.searchParams.get('courseId')||'rac';
-      if(!activeCourse(cid)||enrollment(me,cid).status!=='approved') return send(res,403,{error:'Course is not unlocked yet.'});
+      if(!hasCourseAccess(me,cid)) return send(res,403,{error:'Course is not unlocked yet.'});
       return send(res,200,{lessons:db.lessons.filter(l=>(l.courseId||'rac')===cid)
         .map(l=>({id:l.id,title:l.title,chapter:l.chapter,courseId:l.courseId||'rac',
           url:l.url||(l.file?'/api/lesson-video/'+l.id:''),
@@ -889,7 +917,7 @@ const server = http.createServer(async (req,res)=>{
     }
     if (p.startsWith('/api/lesson-video/')||p.startsWith('/api/lesson-note/')){
       const parts=p.split('/'); const l=db.lessons.find(x=>x.id===parts[3]);
-      if(!me||me.blocked||!l||!activeCourse(l.courseId||'rac')||enrollment(me,l.courseId||'rac').status!=='approved') return send(res,403,{error:'locked'});
+      if(!me||me.blocked||!l||!hasCourseAccess(me,l.courseId||'rac')) return send(res,403,{error:'locked'});
       let file,type;
       if(p.startsWith('/api/lesson-video/')){file=l.file;type=file&&file.endsWith('.webm')?'video/webm':'video/mp4';}
       else if(parts[4]==='pdf'){file=l.notePdf;type='application/pdf';}
@@ -925,8 +953,8 @@ const server = http.createServer(async (req,res)=>{
           const es=users.map(u=>enrollment(u,c.id));
           const approved=es.filter(e=>e.status==='approved').length;
           const pending=es.filter(e=>['proof_pending','code_pending'].includes(e.status)).length;
-          return {id:c.id,name:c.name,price:c.price||0,oldPrice:c.oldPrice||null,semester:c.semester||null,category:c.category||'general',deleted:!!c.deletedAt,
-            buyers:approved,pending,estimatedTaka:approved*(c.price||0),pendingTaka:pending*(c.price||0)};});
+          return {id:c.id,name:c.name,isFree:!!c.isFree,price:c.price||0,oldPrice:c.oldPrice||null,semester:c.semester||null,category:c.category||'general',deleted:!!c.deletedAt,
+            buyers:approved,pending,estimatedTaka:es.filter(e=>e.status==='approved').reduce((a,e)=>a+(typeof e.paidAmount==='number'?e.paidAmount:(c.price||0)),0),pendingTaka:c.isFree?0:pending*(c.price||0)};});
         const buyers=new Set(),approvedStudents=new Set();
         let approvedEnrollments=0,pendingEnrollments=0;
         users.forEach(u=>{(db.courses||[]).forEach(c=>{const s=enrollment(u,c.id).status;
@@ -993,7 +1021,12 @@ const server = http.createServer(async (req,res)=>{
         if(num && !/^01[3-9]\d{8}$/.test(num)) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
         const email=String(b.contactEmail==null?(db.settings.contactEmail||'') : b.contactEmail).trim().toLowerCase();
         if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res,400,{error:'Enter a valid email address.'});
-        db.settings.whatsappNumber=num; db.settings.contactEmail=email; save();
+        const cleanPay=v=>{let n=String(v||'').replace(/[^0-9]/g,'');if(n.startsWith('880'))n='0'+n.slice(3);return n;};
+        const bk=b.bkashNumber===undefined?(db.settings.bkashNumber||''):cleanPay(b.bkashNumber);
+        const ng=b.nagadNumber===undefined?(db.settings.nagadNumber||''):cleanPay(b.nagadNumber);
+        if(bk&&!/^01[3-9]\d{8}$/.test(bk)) return send(res,400,{error:'Enter a valid bKash number (01XXXXXXXXX).'});
+        if(ng&&!/^01[3-9]\d{8}$/.test(ng)) return send(res,400,{error:'Enter a valid Nagad number (01XXXXXXXXX).'});
+        db.settings.whatsappNumber=num; db.settings.contactEmail=email; db.settings.bkashNumber=bk; db.settings.nagadNumber=ng; save();
         return send(res,200,{settings:db.settings});
       }
       if (p==='/api/admin/app-control' && req.method==='GET')
@@ -1021,9 +1054,9 @@ const server = http.createServer(async (req,res)=>{
           proofPending:users.filter(u=>!u.blocked&&['proof_pending','code_pending'].includes(u.status)).length,
           approved:users.filter(u=>!u.blocked&&u.status==='approved').length,
           blocked:users.filter(u=>u.blocked).length};
-        return send(res,200,{users,counts,courses:db.courses.map(c=>pubCourse(c))}); }
-      if (p==='/api/admin/courses' && req.method==='GET')
-        return send(res,200,{courses:db.courses.map(c=>pubCourse(c))});
+        return send(res,200,{users,counts,courses:db.courses.map(c=>pubCourse(c,null,true))}); }
+      if (p==='/api/admin/courses' && req.method==='GET'){
+        const r=courseQuery(db.courses,url);return send(res,200,{courses:r.courses.map(c=>pubCourse(c,null,true)),total:r.total,hasMore:r.hasMore,departments:r.departments});}
       if (p==='/api/admin/courses' && req.method==='POST'){
         const b=await body(req,4*1024*1024);
         const name=String(b.name||'').trim().slice(0,160);
@@ -1031,6 +1064,7 @@ const server = http.createServer(async (req,res)=>{
         if(cover&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(cover)) return send(res,400,{error:'Please upload a valid cover image.'});
         if(cover.length>2500000) return send(res,400,{error:'Cover image is too large.'});
         const price=Math.max(0,parseInt(b.price)||0);
+        const isFree=b.isFree===undefined?(b.accessType===undefined?undefined:(String(b.accessType).toLowerCase()==='free')):!!b.isFree;
         let semester=b.semester===undefined?undefined:cleanSemester(b.semester);
         let category=b.category===undefined?undefined:cleanCategory(b.category);
         if(b.segment!==undefined){ const seg=String(b.segment||'').toLowerCase();
@@ -1042,16 +1076,18 @@ const server = http.createServer(async (req,res)=>{
         if(category==='semester'&&!semester&&b.semester!==undefined) return send(res,400,{error:'Semester must be between 1 and 8.'});
         if(b.semester!==undefined&&b.semester!==''&&b.semester!==null&&!semester&&category!=='english'&&category!=='general') return send(res,400,{error:'Semester must be between 1 and 8.'});
         const oldPrice=b.oldPrice?Math.max(0,parseInt(b.oldPrice)||0):null;
+        const department=b.department===undefined?undefined:cleanDepartment(b.department);
+        if(b.department!==undefined&&b.department!==''&&!department) return send(res,400,{error:'Choose a valid department.'});
         if(!name) return send(res,400,{error:'Enter the course name.'});
         if(b.id){ const c=db.courses.find(x=>x.id===b.id);
           if(!c) return send(res,404,{error:'Course not found.'});
-          Object.assign(c,{updatedAt:new Date().toISOString(),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
-          save(); return send(res,200,{course:pubCourse(c)}); }
-        const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),price,oldPrice,semester:semester||null,category:category||(semester?'semester':'general'),
-          bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
+          Object.assign(c,{updatedAt:new Date().toISOString(),isFree:isFree===undefined?!!c.isFree:isFree,name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,semester:semester===undefined?(c.category==='english'||c.category==='general'?null:(cleanSemester(c.semester)||(c.id==='rac'?3:null))):semester,category:category===undefined?(cleanCategory(c.category)||(c.id==='rac'?'semester':'general')):category,department:department===undefined?(cleanDepartment(c.department)||(c.id==='rac'?'Mechanical':'')):department,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
+          save(); return send(res,200,{course:pubCourse(c,null,true)}); }
+        const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),isFree:!!isFree,price,oldPrice,semester:semester||null,category:category||(semester?'semester':'general'),
+          department:department||'',bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
           createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
         db.courses.push(c); save();
-        return send(res,200,{course:pubCourse(c)});
+        return send(res,200,{course:pubCourse(c,null,true)});
       }
       if (p==='/api/admin/courses/delete' && req.method==='POST'){
         const {id}=await body(req);
@@ -1059,7 +1095,7 @@ const server = http.createServer(async (req,res)=>{
         if(!c) return send(res,404,{error:'Course not found.'});
         if(!c.deletedAt){ c.deletedAt=new Date().toISOString(); c.updatedAt=c.deletedAt;
           logActivity('course','admin','Course deleted from app (enrollments kept): '+c.name); save(); }
-        return send(res,200,{ok:true,course:pubCourse(c)});
+        return send(res,200,{ok:true,course:pubCourse(c,null,true)});
       }
       if (p==='/api/admin/courses/restore' && req.method==='POST'){
         const {id}=await body(req);
@@ -1067,7 +1103,7 @@ const server = http.createServer(async (req,res)=>{
         if(!c) return send(res,404,{error:'Course not found.'});
         c.deletedAt=null; c.updatedAt=new Date().toISOString();
         logActivity('course','admin','Course restored in app: '+c.name); save();
-        return send(res,200,{ok:true,course:pubCourse(c)});
+        return send(res,200,{ok:true,course:pubCourse(c,null,true)});
       }
       if (p==='/api/admin/proof'){
         const u=db.users[url.searchParams.get('email')||''];
@@ -1084,7 +1120,7 @@ const server = http.createServer(async (req,res)=>{
         const cid=courseId||'rac';
         if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
         const e=enrollment(u,cid);
-        if(action==='approve'){e.status='approved';e.approvedAt=new Date().toISOString();u.blocked=false;
+        if(action==='approve'){const course=db.courses.find(c=>c.id===cid);if(e.status!=='approved'||typeof e.paidAmount!=='number')e.paidAmount=course?(course.isFree?0:(course.price||0)):0;e.status='approved';e.approvedAt=e.approvedAt&&typeof e.paidAmount==='number'?e.approvedAt:new Date().toISOString();u.blocked=false;
           db.activationCodes.forEach(c=>{if(c.usedBy===email&&c.courseId===cid){c.status='approved';c.approvedAt=e.approvedAt;}});}
         else if(action==='reject'){e.status='rejected';}
         else if(action==='block'){u.blocked=true;}
