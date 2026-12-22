@@ -361,7 +361,7 @@ function sendSmtpTo(toAddr, subject, text, html){
 // ---- http helpers ----
 function send(res, code, obj){ const b=JSON.stringify(obj);
   res.writeHead(code,{'Content-Type':'application/json','Access-Control-Allow-Origin':'*',
-    'Access-Control-Allow-Headers':'Content-Type,Authorization,X-Device-Id','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS'});
+    'Access-Control-Allow-Headers':'Content-Type,Authorization,X-Device-Id','Access-Control-Allow-Methods':'GET,POST,PUT,OPTIONS','Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache'});
   res.end(b); }
 function body(req, limit=8*1024*1024){ return new Promise((resolve,reject)=>{
   let n=0; const chunks=[];
@@ -428,7 +428,7 @@ const pubEnrollments = u => { const out={};
     out[c.id]={status:e.status,hasProof:!!e.proofFile,proofAt:e.proofAt||null,approvedAt:e.approvedAt||null,activationCode:e.activationCode||null}; });
   return out; };
 const pubCourse = (c,u) => ({id:c.id,name:c.name,description:c.description||'',price:c.price,oldPrice:c.oldPrice||null,
-  bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,
+  bkash:c.bkash||'',nagad:c.nagad||'',cover:c.cover||defaultCover(c),createdAt:c.createdAt,updatedAt:c.updatedAt||c.createdAt||null,
   enrollment:u?pubEnrollments(u)[c.id]:undefined,
   buyers:Object.values(db.users).filter(x=>enrollment(x,c.id).status==='approved').length,
   proofPending:Object.values(db.users).filter(x=>['proof_pending','code_pending'].includes(enrollment(x,c.id).status)).length});
@@ -910,11 +910,11 @@ const server = http.createServer(async (req,res)=>{
         if(!name) return send(res,400,{error:'Enter the course name.'});
         if(b.id){ const c=db.courses.find(x=>x.id===b.id);
           if(!c) return send(res,404,{error:'Course not found.'});
-          Object.assign(c,{name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
+          Object.assign(c,{updatedAt:new Date().toISOString(),name,description:String(b.description==null?(c.description||''):b.description).slice(0,4000),price,oldPrice,bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||c.cover||''});
           save(); return send(res,200,{course:pubCourse(c)}); }
         const c={id:'c'+crypto.randomBytes(5).toString('hex'),name,description:String(b.description||'').slice(0,4000),price,oldPrice,
           bkash:String(b.bkash||'').slice(0,60),nagad:String(b.nagad||'').slice(0,60),cover:cover||'',
-          createdAt:new Date().toISOString()};
+          createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
         db.courses.push(c); save();
         return send(res,200,{course:pubCourse(c)});
       }

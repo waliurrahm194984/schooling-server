@@ -315,9 +315,10 @@ async function saveHome(){try{$('hvErr').textContent='Saving...';
  $('hvErr').textContent='Home videos and live class saved.';loadHomeSettings();
  }catch(e){$('hvErr').textContent=e.message;}}
 async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
- try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:c.name,price:c.price,
-  oldPrice:c.oldPrice,bkash:c.bkash||'',nagad:c.nagad||'',description:document.getElementById('desc-'+id).value.trim()})});
-  $('cErr').textContent='Course details saved.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
+ const v=k=>document.getElementById(k+'-'+id).value.trim();
+ try{await api('/api/admin/courses',{method:'POST',body:JSON.stringify({id:c.id,name:v('cname')||c.name,price:+v('cprice')||0,
+  oldPrice:+v('coldp')||null,bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
+  $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();}catch(e){$('cErr').textContent=e.message;}}
 async function loadActivity(){try{const j=await api('/api/admin/activity');
   const icons={profile:'✎',signup:'👤',proof:'🧾',code:'🔑',help:'💬',verify:'✉'};
   $('activityList').innerHTML=(j.activity&&j.activity.length)?j.activity.map(a=>
@@ -331,8 +332,13 @@ async function loadCourses(){try{const j=await api('/api/admin/courses');allCour
    `<div style="margin:12px 0"><img src="${c.cover||''}" alt="cover" style="width:220px;aspect-ratio:16/9;object-fit:cover;border-radius:10px;display:block;margin-bottom:6px"><p><b>${esc(c.name)}</b><br>${c.oldPrice?`<s style="color:#b00020">${c.oldPrice} taka</s> `:''}<b>${c.price} taka</b>
     · Buyers: <b>${c.buyers||0}</b> · Proof pending: ${c.proofPending||0}
     ${c.id!=='rac'?`<button class="bad" onclick="if(confirm('Delete this course?'))delCourse('${c.id}')">Delete</button>`:''}</p><label>Change cover <input type="file" accept="image/*" onchange="changeCover('${c.id}',this)"></label>
+   <input id="cname-${c.id}" value="${esc(c.name)}" placeholder="Course name">
+   <input id="cprice-${c.id}" type="number" value="${c.price}" placeholder="Price (taka)">
+   <input id="coldp-${c.id}" type="number" value="${c.oldPrice||''}" placeholder="Old price (taka, optional)">
+   <input id="cbkash-${c.id}" value="${esc(c.bkash||'')}" placeholder="bKash number (optional)">
+   <input id="cnagad-${c.id}" value="${esc(c.nagad||'')}" placeholder="Nagad number (optional)">
    <textarea id="desc-${c.id}" rows="3" placeholder="Course details">${esc(c.description||'')}</textarea>
-   <button class="ghost" onclick="saveDesc('${c.id}')">Save Course Details</button></div>`).join('')
+   <button class="ghost" onclick="saveDesc('${c.id}')">Save Course (auto updates in app)</button></div>`).join('')
    :'<p>No courses yet.</p>';
   $('lCourse').innerHTML=allCourses.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
  $('vCourse').innerHTML=allCourses.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');
