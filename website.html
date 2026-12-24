@@ -136,11 +136,18 @@ main p{margin:6px 0}
 .teacherCard h3{font-size:19px;margin:8px 0 1px}
 .teacherBio{font-size:13px;margin:6px 0 0}
 .teacherNav button{width:34px;height:34px;font-size:18px}
-#courseGrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 10px;scrollbar-width:none}
+#courseGrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 8px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #courseGrid::-webkit-scrollbar{display:none}
-#courseGrid .card{scroll-snap-align:start;flex:0 0 min(72vw,260px)}
-#courseGrid .card img.cover{height:96px;margin-bottom:8px}
-#courseGrid h3{font-size:16px}
+#courseGrid .card{scroll-snap-align:center;flex:0 0 min(76vw,268px);padding:12px 14px}
+#courseGrid .card img.cover{height:92px;margin-bottom:7px}
+#courseGrid h3{font-size:16px;line-height:1.3}
+#courseGrid .courseDesc{font-size:13.5px;line-height:1.45;margin:4px 0;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.courseNav{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:2px}
+.courseNav button{width:32px;height:32px;flex:0 0 32px;border-radius:50%;border:0;background:#07163a;color:#f5c542;font-size:18px;font-weight:900;cursor:pointer}
+.courseDots{display:flex;gap:6px;max-width:min(62vw,360px);overflow-x:auto;padding:4px 2px;scrollbar-width:none}
+.courseDots::-webkit-scrollbar{display:none}
+.courseDots i{width:8px;height:8px;flex:0 0 8px;border-radius:50%;background:#b9c4de;display:block;cursor:pointer}
+.courseDots i.on{background:#c79a12;transform:scale(1.35)}
 .price{font-size:18px}
 #buy ol{margin:6px 0;padding-left:20px}#buy li{margin:3px 0}
 .playBanner{margin-top:12px;border-radius:16px;padding:16px}
@@ -198,7 +205,8 @@ details.seoBox p{font-size:14px}
 </section>
 
 <h2 id="courses">Running Courses</h2>
-<div class="grid" id="courseGrid"><article class="card"><p>Loading latest courses…</p></article></div>
+<div class="courseWrap"><div class="grid" id="courseGrid" aria-label="Running courses carousel"><article class="card"><p>Loading latest courses…</p></article></div>
+<div class="courseNav" id="courseNav" hidden><button type="button" id="coursePrev" aria-label="Previous course">‹</button><div class="courseDots" id="courseDots"></div><button type="button" id="courseNext" aria-label="Next course">›</button></div></div>
 
 <section class="card" id="buy" style="margin-top:12px"><h2>How to Buy a Course</h2>
 <ol><li>Install the Schooling app and create your account.</li>
@@ -398,9 +406,38 @@ details.seoBox p{font-size:14px}
       var cover=c.cover&&!/^img\//.test(c.cover)?'<img class="cover" loading="lazy" src="'+esc(c.cover)+'" alt="'+esc(c.name)+'">':'';
       return '<article class="card">'+cover+'<span class="badge">'+esc(seg)+'</span>'+
         (c.department?'<span class="badge">'+esc(c.department)+'</span>':'')+
-        '<h3>'+esc(c.name)+'</h3><p>'+esc(c.description||'')+'</p><p>'+price+'</p>'+
+        '<h3>'+esc(c.name)+'</h3><p class="courseDesc">'+esc(c.description||'')+'</p><p>'+price+'</p>'+
         '<a class="btn" href="/download">'+(c.comingSoon?'Coming Soon':c.isFree?'Start Free in App':'Buy in App')+'</a></article>';
     }).join('');
+    // Courses: app-er moto dan-bam auto-slide carousel (touch-e pause, dots shoho).
+    (function(){var nav=document.getElementById('courseNav'),dots=document.getElementById('courseDots');
+      if(list.length<2){nav.hidden=true;return;}
+      nav.hidden=false;
+      dots.innerHTML=list.map(function(_,i){return '<i data-i="'+i+'" aria-label="Course '+(i+1)+'"></i>';}).join('');
+      var idx=0,paused=false,timer=null,resumeTimer=null;
+      var reduced=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
+      function paint(){dots.querySelectorAll('i').forEach(function(el,j){el.classList.toggle('on',j===idx);});
+        var on=dots.children[idx];if(on)dots.scrollTo({left:on.offsetLeft-(dots.clientWidth-on.clientWidth)/2,behavior:'smooth'});}
+      function go(i){idx=(i+list.length)%list.length;var card=grid.children[idx];
+        if(card)grid.scrollTo({left:card.offsetLeft-(grid.clientWidth-card.clientWidth)/2,behavior:reduced?'auto':'smooth'});
+        paint();}
+      function auto(){clearInterval(timer);if(reduced)return;
+        timer=setInterval(function(){if(!paused&&!document.hidden)go(idx+1);},3500);}
+      function pause(){paused=true;clearTimeout(resumeTimer);}
+      function resume(){clearTimeout(resumeTimer);resumeTimer=setTimeout(function(){paused=false;},2500);}
+      document.getElementById('coursePrev').onclick=function(){go(idx-1);auto();};
+      document.getElementById('courseNext').onclick=function(){go(idx+1);auto();};
+      dots.querySelectorAll('i').forEach(function(el){el.onclick=function(){go(+el.dataset.i);auto();};});
+      ['pointerdown','touchstart','mouseenter','focusin'].forEach(function(ev){
+        grid.addEventListener(ev,pause,{passive:true});});
+      ['pointerup','pointercancel','touchend','mouseleave','focusout'].forEach(function(ev){
+        grid.addEventListener(ev,resume,{passive:true});});
+      grid.addEventListener('scroll',function(){var c=grid.scrollLeft+grid.clientWidth/2,best=0,bd=1e9;
+        for(var i=0;i<grid.children.length;i++){var el=grid.children[i],dist=Math.abs(el.offsetLeft+el.clientWidth/2-c);
+          if(dist<bd){bd=dist;best=i;}}
+        if(best!==idx){idx=best;paint();}},{passive:true});
+      paint();auto();
+    })();
   }).catch(function(){document.getElementById('courseGrid').innerHTML='<article class="card"><p>Courses are loading in the Schooling app.</p></article>';});
 })();
 </script>
