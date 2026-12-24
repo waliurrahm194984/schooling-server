@@ -197,7 +197,7 @@ db.videos.forEach(v=>{ if(!v.courseId) v.courseId='rac'; v.chapter=Math.min(100,
     if(!keep.deviceId)keep.deviceId=other.deviceId||null;
     merged[em]=keep; });
   db.users=merged; }
-Object.values(db.users||{}).forEach(u=>{ if(db.courses.find(c=>c.id==='rac'))enrollment(u,'rac'); syncLegacy(u); });
+Object.values(db.users||{}).forEach(u=>{ if(db.courses.find(c=>c.id==='rac'))enrollment(u,'rac'); syncLegacy(u); if(typeof normalizeDeviceMode==='function')normalizeDeviceMode(u); });
 }
 function writeLocalCache(snapshot){
   try{ const tmp=DB_FILE+'.tmp'; fs.writeFileSync(tmp, snapshot); fs.renameSync(tmp, DB_FILE); }
@@ -509,7 +509,7 @@ function secHeaders(req){
   const origin=req&&req.headers&&req.headers.origin;
   if(origin&&ALLOWED_ORIGINS.has(origin)){
     h['Access-Control-Allow-Origin']=origin; h['Vary']='Origin';
-    h['Access-Control-Allow-Headers']='Content-Type,Authorization,X-Device-Id,X-Device-Name';
+    h['Access-Control-Allow-Headers']='Content-Type,Authorization,X-Device-Id,X-Legacy-Device-Id,X-Device-Name';
     h['Access-Control-Allow-Methods']='GET,POST,PUT,DELETE,OPTIONS';
     h['Access-Control-Max-Age']='600';
   }
@@ -719,7 +719,59 @@ function defaultCover(c){const svg=`<svg xmlns='http://www.w3.org/2000/svg' widt
   return 'data:image/svg+xml;base64,'+Buffer.from(svg).toString('base64');}
 const DEVICE_MSG='This account is already active on another device. Please contact admin.';
 const cleanDeviceId = v => { const x=String(v||'').trim();
-  return /^[A-Za-z0-9-]{8,80}$/.test(x)?x:null; };
+  return /^[A-Za-z0-9_-]{8,80}$/.test(x)?x:null; };
+// Stable device identity (app v5.33+): "sd1_" + SHA-256 of the per-app
+// Android ID with an app salt. Survives update and uninstall/reinstall with
+// the same signing key, so the same phone is always recognised. Older apps
+// sent a random UUID stored in app data, which was lost on uninstall/data
+// clear and made the same phone look like another device.
+const isStableDeviceId = v => /^sd1_[0-9a-f]{64}$/.test(String(v||''));
+const reqDeviceIds=(b,req)=>({
+  primary:cleanDeviceId((b&&b.deviceId)||req.headers['x-device-id']),
+  legacy:cleanDeviceId((b&&b.legacyDeviceId)||req.headers['x-legacy-device-id'])});
+// Device modes (2026-12-24, user-specified):
+//  1) Device Reset = ONE-TIME: next correct login (any phone) binds and
+//     auto-locks to that phone; old phone then rejected.
+//  2) Unlock (All Phones) = PERMANENT multi-phone for premium/staff/team:
+//     any phone can login repeatedly, never auto-locks, until admin Locks.
+// Legacy deviceUnlocked=true (pre-split) meant one-time next-login, so it
+// migrates to deviceResetPending. deviceUnlocked is kept only as a compat
+// mirror of permanent multi-unlock for older clients.
+function normalizeDeviceMode(u){
+  if(!u||typeof u!=='object')return u;
+  if(u.deviceMultiUnlock){u.deviceMultiUnlock=true;u.deviceResetPending=false;}
+  else if(u.deviceResetPending){u.deviceResetPending=true;u.deviceMultiUnlock=false;}
+  else if(u.deviceUnlocked){u.deviceResetPending=true;u.deviceMultiUnlock=false;}
+  else {u.deviceResetPending=false;u.deviceMultiUnlock=false;}
+  u.deviceUnlocked=!!u.deviceMultiUnlock;
+  return u;
+}
+const deviceModeOf=u=>{normalizeDeviceMode(u);
+  return u.deviceMultiUnlock?'multi':(u.deviceResetPending?'reset':(u.deviceId?'locked':'unbound'));};
+// Call ONLY after password/code verification, so a wrong password/code can
+// never consume a reset, migrate a binding, or change the mode.
+// Returns {result:'multi'|'bound'|'migrated'|'matched',tokenDeviceId} or null.
+function bindOrMigrateDevice(u,primary,legacy,dname){
+  normalizeDeviceMode(u);
+  const presented=primary||legacy||null;
+  if(u.deviceMultiUnlock){
+    // Permanent unlock: accept any phone, do NOT bind/auto-lock.
+    if(dname)u.lastDeviceName=dname;
+    if(presented)u.lastDeviceId=presented;
+    return {result:'multi',tokenDeviceId:presented||u.deviceId||null};
+  }
+  if(u.deviceResetPending||!u.deviceId){
+    if(presented){u.deviceId=presented;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
+      if(dname)u.deviceName=dname;return {result:'bound',tokenDeviceId:presented};}
+    return {result:'matched',tokenDeviceId:u.deviceId||null};
+  }
+  if(primary&&primary===u.deviceId){if(dname)u.deviceName=dname;return {result:'matched',tokenDeviceId:primary};}
+  if(legacy&&legacy===u.deviceId&&isStableDeviceId(primary)){
+    u.deviceId=primary;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
+    if(dname)u.deviceName=dname;return {result:'migrated',tokenDeviceId:primary};
+  }
+  return null;
+}
 const cleanDeviceName = v => String(v||'').replace(/[<>"']/g,'').trim().slice(0,80);
 const reqDeviceName=(b,req)=>cleanDeviceName((b&&b.deviceName)||req.headers['x-device-name']);
 const pubEnrollments = u => { const out={};
@@ -750,7 +802,7 @@ const pubProduct = pr => ({id:pr.id,deletedAt:pr.deletedAt||null,updatedAt:pr.up
 const pubUser = u => { syncLegacy(u); return {email:u.email, createdAt:u.createdAt, status:u.status,
   blocked:!!u.blocked, verified:u.verified!==false, specialAccount:isSpecialAccount(u), hasProof:!!u.proofFile, proofAt:u.proofAt||null, approvedAt:u.approvedAt||null,
   enrollments:pubEnrollments(u),
-  deviceId:u.deviceId||null, deviceName:u.deviceName||u.lastDeviceName||'', deviceUnlocked:!!u.deviceUnlocked, deviceLocked:!u.deviceUnlocked&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||u.deviceName||'',
+  deviceId:u.deviceId||null, deviceName:u.deviceName||u.lastDeviceName||'', deviceMode:deviceModeOf(u), deviceResetPending:!!u.deviceResetPending, deviceMultiUnlock:!!u.deviceMultiUnlock, deviceUnlocked:!!u.deviceMultiUnlock, deviceLocked:!u.deviceMultiUnlock&&!u.deviceResetPending&&!!u.deviceId, lastLoginAt:u.lastLoginAt||null, lastDeviceId:u.lastDeviceId||null, lastDeviceName:u.lastDeviceName||u.deviceName||'',
   profile:pubProfile(u)}; };
 
 
@@ -816,7 +868,7 @@ const server = http.createServer(async (req,res)=>{
 
     if (p==='/api/signup' && req.method==='POST'){
       if(!rateOk(req,'signup',10,3600e3)) return send(res,429,{error:'Too many sign-up attempts. Please try again later.'});
-      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId,deviceName}=await body(req);
+      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId,legacyDeviceId,deviceName}=await body(req);
       const em=String(email||'').trim().toLowerCase();
       const nm=String(name||'').trim().slice(0,80);
       const roll=String(boardRoll||'').trim().slice(0,40);
@@ -832,16 +884,16 @@ const server = http.createServer(async (req,res)=>{
       if(semester!==undefined&&semester!==''&&semester!==null&&!cleanSemester(semester)) return send(res,400,{error:'Select your semester (1 to 8).'});
       // One Gmail = one account, even with a different password.
       if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
-      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
+      const dev=reqDeviceIds({deviceId,legacyDeviceId},req).primary;
       db.users[em]={email:em,passHash:hashPw(password),createdAt:new Date().toISOString(),
-        status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,deviceName:reqDeviceName({deviceName},req),deviceUnlocked:false,lastDeviceId:dev,lastDeviceName:reqDeviceName({deviceName},req),
+        status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,deviceName:reqDeviceName({deviceName},req),deviceResetPending:false,deviceMultiUnlock:false,deviceUnlocked:false,lastDeviceId:dev,lastDeviceName:reqDeviceName({deviceName},req),
         lastLoginAt:new Date().toISOString(),
         profile:{name:nm,boardRoll:roll,phone:ph,institute:String(institute||'').trim().slice(0,120),semester:(cleanSemester(semester)?String(cleanSemester(semester)):''),parentsName:String(parentsName||'').trim().slice(0,80),parentsNumber:normalizePhone(parentsNumber)||'',photo:''}};
       logActivity('signup',em,nm+' created an account (unverified). Phone: '+ph); issueVerifyCode(db.users[em]); save(); notify('Schooling: new sign up', nm+' ('+em+', '+ph+') created an account, waiting email verification.');
       return send(res,200,{needVerification:true,email:em,user:pubUser(db.users[em]),message:'A 6-digit verification code was sent to your Gmail. Check inbox and Spam, then enter the code to activate your account.'});
     }
     if (p==='/api/verify-email' && req.method==='POST'){
-      const {email,code,deviceId,deviceName}=await body(req);
+      const {email,code,deviceId,legacyDeviceId,deviceName}=await body(req);
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       if(!u) return send(res,404,{error:'Account not found. Please create an account first.'});
       if(u.blocked) return send(res,401,{error:'Wrong password'});
@@ -851,16 +903,18 @@ const server = http.createServer(async (req,res)=>{
       if(u.verifyAttempts>5){u.verifyExpires=0;save();return send(res,429,{error:'Too many wrong codes. Tap Resend Code.'});}
       const h=crypto.createHash('sha256').update(em+':'+String(code||'').trim()).digest('hex');
       if(h!==u.verifyCodeHash){save();return send(res,400,{error:'Wrong verification code, please check again.'});}
-      u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
-      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
+      const ids=reqDeviceIds({deviceId,legacyDeviceId},req);
       const dname=reqDeviceName({deviceName},req);
-      if(dev&&(u.deviceUnlocked||!u.deviceId)){u.deviceId=dev;u.deviceUnlocked=false;u.deviceName=dname||'';}
-      else if(dname&&dev===u.deviceId)u.deviceName=dname;
-      u.lastLoginAt=new Date().toISOString();u.lastDeviceId=dev||u.deviceId||null;if(dname)u.lastDeviceName=dname;
+      // Correct code proven above; now enforce/migrate the one-phone binding.
+      const vBind=bindOrMigrateDevice(u,ids.primary,ids.legacy,dname);
+      if(!vBind)
+        return send(res,403,{error:DEVICE_MSG});
+      u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
+      u.lastLoginAt=new Date().toISOString();u.lastDeviceId=vBind.tokenDeviceId||u.deviceId||null;if(dname)u.lastDeviceName=dname;
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
       if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
       if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Teacher',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
-      return send(res,200,{verified:true,token:sign({email:em,deviceId:u.deviceId}),user:pubUser(u),
+      return send(res,200,{verified:true,token:sign({email:em,deviceId:vBind.tokenDeviceId||u.deviceId}),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
     }
     if (p==='/api/resend-code' && req.method==='POST'){
@@ -898,11 +952,17 @@ const server = http.createServer(async (req,res)=>{
       const h=crypto.createHash('sha256').update('reset:'+em+':'+String(code||'').trim()).digest('hex');
       if(h!==u.resetCodeHash){save();return send(res,400,{error:'Wrong code, please check again.'});}
       u.passHash=hashPw(newPassword); u.resetCodeHash=null; u.resetExpires=0;
-      logActivity('reset',em,em+' reset password with OTP code.'); save();
+      // Correct Gmail OTP proves account ownership, so a student stuck on
+      // the same phone (old app, changed legacy UUID) can recover with NO
+      // re-download: next correct login binds that phone and auto-locks.
+      // One-time only; permanent Unlock (multi-phone) is preserved.
+      normalizeDeviceMode(u);
+      if(!u.deviceMultiUnlock){u.deviceResetPending=true;u.deviceUnlocked=false;}
+      logActivity('reset',em,em+' reset password with OTP code.'+(u.deviceMultiUnlock?' Device stays unlocked for all phones.':' Next login will auto-lock to that phone.')); save();
       return send(res,200,{ok:true,message:'Password changed. Please login with your new password.'});
     }
     if (p==='/api/login' && req.method==='POST'){
-      const {email,password,deviceId,deviceName}=await body(req);
+      const {email,password,deviceId,legacyDeviceId,deviceName}=await body(req);
       if(!rateOk(req,'login',30,15*60e3,String(email||'').toLowerCase().slice(0,80)))
         return send(res,429,{error:'Too many login attempts. Please wait and try again.'});
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
@@ -914,30 +974,54 @@ const server = http.createServer(async (req,res)=>{
         return send(res,403,{error:'Your account is blocked. Contact Schooling Management: schoolingedu057@gmail.com'});
       // One account = one device. Bound at signup/first login; admin can reset.
       if(u.verified===false) return send(res,403,{error:'Please verify your Gmail first. Enter the 6-digit code sent to your Gmail.',needVerification:true,email:em});
-      const dev=cleanDeviceId(deviceId||req.headers['x-device-id']);
-      // Admin Unlock = allow the NEXT login from a new phone; that login
-      // auto-binds (auto-lock) to the new phone, other phones then blocked.
-      if(!u.deviceUnlocked && u.deviceId && dev!==u.deviceId){
+      const ids=reqDeviceIds({deviceId,legacyDeviceId},req);
+      const dname=reqDeviceName({deviceName},req);
+      // Password already verified above. Admin Device Reset = allow the NEXT
+      // login from a new phone; that login auto-binds (auto-lock) to that
+      // phone's stable ID. Same phone after update/reinstall presents the
+      // same stable ID (or legacy UUID once, migrated to stable) and is
+      // always recognised; any other phone is rejected.
+      normalizeDeviceMode(u);
+      const wasResetPending=!!u.deviceResetPending;
+      const bind=bindOrMigrateDevice(u,ids.primary,ids.legacy,dname);
+      const bindResult=bind&&bind.result;
+      if(!bindResult){
         notify('Schooling: account sharing blocked', em+' tried to login from another device.');
         return send(res,403,{error:DEVICE_MSG});
       }
-      const dname=reqDeviceName({deviceName},req);
-      if(dev&&(u.deviceUnlocked||!u.deviceId)){
-        const wasUnlocked=!!u.deviceUnlocked;
-        u.deviceId=dev; u.deviceUnlocked=false; u.deviceName=dname||'';
-        if(wasUnlocked)logActivity('device',em,em+' logged in from a new device'+(dname?' ('+dname+')':'')+' - device auto-locked to this phone.');
-      } else if(dname&&dev===u.deviceId) u.deviceName=dname;
-      u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=dev||u.deviceId||null; if(dname)u.lastDeviceName=dname; save();
+      if(wasResetPending&&bindResult==='bound')logActivity('device',em,em+' logged in from a new device'+(dname?' ('+dname+')':'')+' - device auto-locked to this phone.');
+      if(bindResult==='multi')logActivity('device',em,em+' logged in'+(dname?' ('+dname+')':'')+' - unlocked account, all phones allowed.');
+      if(bindResult==='migrated')logActivity('device',em,em+' same phone recognised after app update - device binding upgraded to stable ID.');
+      u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=bind.tokenDeviceId||u.deviceId||null; if(dname)u.lastDeviceName=dname; save();
       // First login device name must be permanent in admin: wait for the
       // durable (Supabase) write before replying when a name was captured.
       if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
-      return send(res,200,{token:sign({email:em,deviceId:u.deviceId}), user:pubUser(u)});
+      return send(res,200,{token:sign({email:em,deviceId:bind.tokenDeviceId||u.deviceId}), user:pubUser(u)});
     }
     const auth = verify((req.headers.authorization||'').replace('Bearer ','') || url.searchParams.get('tok'));
     let me = auth && auth.email ? db.users[auth.email] : null;
+    // Same phone, pre-migration token: signed token proves the legacy device
+    // login, headers present that legacy ID plus the stable ID -> migrate
+    // the binding to stable and treat this request as the bound device.
+    if(me)normalizeDeviceMode(me);
+    if(me && !me.deviceMultiUnlock && !me.deviceResetPending && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){
+      const hd=cleanDeviceId(req.headers['x-device-id']);
+      const hl=cleanDeviceId(req.headers['x-legacy-device-id']);
+      if(hd&&hd===me.deviceId&&hl&&hl===auth.deviceId) auth.deviceId=me.deviceId;
+    }
+    if(me && !me.deviceMultiUnlock && !me.deviceResetPending && me.deviceId && auth.deviceId && auth.deviceId===me.deviceId){
+      const hd=cleanDeviceId(req.headers['x-device-id']);
+      const hl=cleanDeviceId(req.headers['x-legacy-device-id']);
+      if(hl&&hl===me.deviceId&&isStableDeviceId(hd)&&hd!==me.deviceId){
+        me.deviceId=hd; me.lastDeviceId=hd; auth.deviceId=hd; save();
+      }
+    }
     // Token from a device that is no longer the bound device is dead.
     let deviceMismatch=false;
-    if(me && !me.deviceUnlocked && me.deviceId && auth.deviceId && auth.deviceId!==me.deviceId){ deviceMismatch=true; me=null; }
+    // Multi-unlock: token from any phone accepted. Reset-pending: old
+    // tokens are dead until the next login binds/auto-locks a phone.
+    // Locked: token must be from the bound phone.
+    if(me && auth.deviceId && (me.deviceResetPending || (!me.deviceMultiUnlock && me.deviceId && auth.deviceId!==me.deviceId))){ deviceMismatch=true; me=null; }
     if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
       return send(res,403,{error:DEVICE_MSG});
     // Device name must show in admin even if the student logged in before
@@ -946,9 +1030,10 @@ const server = http.createServer(async (req,res)=>{
     if(me && !me.blocked && p.startsWith('/api/') && !p.startsWith('/api/admin/')){
       const hn=cleanDeviceName(req.headers['x-device-name']);
       const hd=cleanDeviceId(req.headers['x-device-id']);
-      if(hn && hd && me.deviceId && hd===me.deviceId && !me.deviceUnlocked){
-        if(me.deviceName!==hn || me.lastDeviceName!==hn){
-          me.deviceName=hn; me.lastDeviceName=hn; me.lastDeviceId=hd;
+      if(hn && hd && ((me.deviceId && hd===me.deviceId && !me.deviceMultiUnlock) || (me.deviceMultiUnlock && auth && hd===auth.deviceId))){
+        if(me.lastDeviceName!==hn || me.lastDeviceId!==hd || (!me.deviceMultiUnlock && me.deviceName!==hn)){
+          if(!me.deviceMultiUnlock)me.deviceName=hn;
+          me.lastDeviceName=hn; me.lastDeviceId=hd;
           save();
         }
       }
@@ -1545,15 +1630,22 @@ const server = http.createServer(async (req,res)=>{
           db.activationCodes.forEach(c=>{if(c.usedBy===email){c.status='used';c.approvedAt=null;}});
           logActivity('reset','admin','Account reset by admin: '+email+' - all course access and pending removed. Device lock unchanged.');
         }
-        else if(action==='resetDevice'||action==='unlockDevice'){
-          // DEVICE RESET (option 1): unlock for the NEXT login only. That
-          // login auto-binds and auto-locks permanently to the new phone
-          // (see /api/login); the old phone's token then dies. Course
-          // access is kept. This does not wipe/reset the whole phone.
-          u.deviceUnlocked=true;
+        else if(action==='resetDevice'){
+          // 1. DEVICE RESET (one-time): next correct login from any phone
+          // binds + auto-locks to that phone; old phone then rejected.
+          // Clears permanent unlock. Course access kept; phone not wiped.
+          u.deviceResetPending=true; u.deviceMultiUnlock=false; u.deviceUnlocked=false;
           logActivity('device','admin','Device reset for '+email+' - next login from a new phone will auto-lock permanently to that phone. Course access kept.');}
-        else if(action==='lockDevice'){ if(!u.lastDeviceId) return send(res,400,{error:'Student has not logged in from a new phone yet. Unlock first, let them login, then Lock.'});
-          u.deviceId=u.lastDeviceId; if(u.lastDeviceName)u.deviceName=u.lastDeviceName; u.deviceUnlocked=false;
+        else if(action==='unlockDevice'){
+          // 2. UNLOCK (ALL PHONES, permanent): premium/staff/team account
+          // can login on any phone repeatedly; never auto-locks until Lock.
+          u.deviceMultiUnlock=true; u.deviceResetPending=false; u.deviceUnlocked=true;
+          logActivity('device','admin','Device unlocked for '+email+' - all phones allowed until admin locks it.');}
+        else if(action==='lockDevice'){
+          const target=u.lastDeviceId||u.deviceId;
+          if(!target) return send(res,400,{error:'Student has not logged in from any phone yet. Let them login first, then Lock.'});
+          u.deviceId=target; if(u.lastDeviceName)u.deviceName=u.lastDeviceName;
+          u.deviceResetPending=false; u.deviceMultiUnlock=false; u.deviceUnlocked=false;
           logActivity('device','admin','Device locked for '+email+' to the latest phone.');}
         else return send(res,400,{error:'unknown action'});
         syncLegacy(u);
