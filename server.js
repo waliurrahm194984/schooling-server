@@ -36,7 +36,7 @@ const DURABLE = !!(SB_URL && SB_KEY);
 const storageState = {mode: DURABLE?'supabase':'local', lastSavedAt:null, lastError:null};
 let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:'',facebookUrl:'',youtubeUrl:'',instagramUrl:'',websiteBannerTitle:'',websiteBannerSubtitle:'',websiteServicesText:'',websitePlayStoreText:''}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
 try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
-function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
+function logActivity(type,email,detail){if(!Array.isArray(db.activity))db.activity=[];db.activitySeq=Math.max(0,parseInt(db.activitySeq)||0)+1;db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),seq:db.activitySeq,type,email,detail,at:new Date().toISOString()});
   if(db.activity.length>1000)db.activity.length=1000;}
 // Per-course enrollment; legacy user.status/proofFile mirror the RAC course.
 function enrollment(u,courseId){
@@ -77,6 +77,24 @@ if(!Array.isArray(db.messages)) db.messages=[];
 if(!Array.isArray(db.notices)) db.notices=[];
 db.notices.forEach(n=>{if(!Array.isArray(n.readBy))n.readBy=[];if(!Array.isArray(n.deletedBy))n.deletedBy=[];});
 if(!Array.isArray(db.activity)) db.activity=[];
+{ // Updates badge seen baseline (durable): every activity gets a rising
+  // seq; db.activitySeenSeq = newest seq admin already opened. Badge =
+  // entries with seq above it, so opening Updates clears it and only
+  // NEW updates show 1,2,3... again. First migration keeps today's
+  // existing badge (today's updates unseen, older ones already seen).
+  db.activity=db.activity.filter(a=>a&&typeof a==='object');
+  if(db.activity.some(a=>!(parseInt(a.seq)>0))){
+    let n=0; for(let i=db.activity.length-1;i>=0;i--)db.activity[i].seq=++n;
+    db.activitySeq=Math.max(n,parseInt(db.activitySeq)||0);
+  } else db.activitySeq=Math.max(parseInt(db.activitySeq)||0,...db.activity.map(a=>parseInt(a.seq)||0),0);
+  if(!(parseInt(db.activitySeenSeq)>=0)||db.activitySeenSeq==null){
+    let todayKey;try{todayKey=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}catch(e){todayKey=new Date().toISOString().slice(0,10);}
+    const dhakaKey=d=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
+    const todaySeqs=db.activity.filter(a=>{const d=new Date(a.at);return !isNaN(d)&&dhakaKey(d)===todayKey;}).map(a=>a.seq);
+    db.activitySeenSeq=todaySeqs.length?Math.min(...todaySeqs)-1:db.activitySeq;
+  }
+  db.activitySeenSeq=Math.min(db.activitySeq,Math.max(0,parseInt(db.activitySeenSeq)||0));
+}
 { // Website analytics (durable): counts only + hashed visitor ids.
   // No IP address, name, email or raw user-agent is ever stored.
   if(!db.analytics||typeof db.analytics!=='object'||Array.isArray(db.analytics))db.analytics={};
@@ -1268,9 +1286,25 @@ const server = http.createServer(async (req,res)=>{
         const dhakaKey=d=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
         const todayDate=dhakaKey(new Date());
         const todayCount=all.filter(a=>{const d=new Date(a.at);return !isNaN(d)&&dhakaKey(d)===todayDate;}).length;
-        return send(res,200,{activity:all.slice(0,200),todayCount,totalCount:all.length,todayDate});}
+        const seenSeq=Math.max(0,parseInt(db.activitySeenSeq)||0);
+        const unseenCount=all.filter(a=>(parseInt(a.seq)||0)>seenSeq).length;
+        const latestSeq=all.reduce((m,a)=>Math.max(m,parseInt(a.seq)||0),0);
+        return send(res,200,{activity:all.slice(0,200),todayCount,totalCount:all.length,todayDate,unseenCount,seenSeq,latestSeq});}
+      if (p==='/api/admin/activity/seen' && req.method==='POST'){
+        const b=await body(req).catch(()=>({}));
+        // Admin opened Updates: mark the snapshot he saw as seen. Client
+        // sends latestSeq it displayed, so an update arriving after that
+        // snapshot stays unseen (badge 1,2...). Never moves backwards.
+        const latestSeq=(db.activity||[]).reduce((m,a)=>Math.max(m,parseInt(a.seq)||0),0);
+        let seenSeq=latestSeq;
+        if(b&&Number.isFinite(parseInt(b.seq)))seenSeq=Math.min(latestSeq,Math.max(0,parseInt(b.seq)));
+        db.activitySeenSeq=Math.max(Math.max(0,parseInt(db.activitySeenSeq)||0),seenSeq);
+        try{ await flushSave(); }
+        catch(e){ return send(res,500,{error:'Seen mark could not be saved permanently. Please try again.'}); }
+        const unseenCount=(db.activity||[]).filter(a=>(parseInt(a.seq)||0)>db.activitySeenSeq).length;
+        return send(res,200,{ok:true,unseenCount,seenSeq:db.activitySeenSeq,latestSeq}); }
       if (p==='/api/admin/activity/clear' && req.method==='POST'){
-        db.activity=[]; save(); return send(res,200,{ok:true,activity:[]});}
+        db.activity=[]; db.activitySeenSeq=Math.max(0,parseInt(db.activitySeq)||0); save(); return send(res,200,{ok:true,activity:[],unseenCount:0});}
       if (p.startsWith('/api/admin/activity/') && req.method==='DELETE'){
         const id=decodeURIComponent(p.slice('/api/admin/activity/'.length));
         db.activity=(db.activity||[]).filter(a=>a.id!==id); save();

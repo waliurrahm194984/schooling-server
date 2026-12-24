@@ -110,7 +110,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button type="button" class="qwebsite" onclick="loadWebsiteAnalytics();goAdminSection('websiteControlCard')">🌐 Web Admin</button>
 <button type="button" onclick="openWebsiteViews()">Website Views <span id="websiteNavCount" class="countbadge" style="display:none" title="New views since you last opened Website Views"></span></button>
 <button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
-<button type="button" onclick="loadActivity();goAdminSection('updatesCard')">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
+<button type="button" onclick="openUpdates()">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('noticeCard')">Notice</button>
 <button type="button" onclick="goAdminSection('contactCard')">Contact Settings</button>
 <button type="button" onclick="goAdminSection('teacherCard')">Teacher Panel</button>
@@ -180,8 +180,8 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div id="segmentView"><p class="hint">Showing all courses, content and students.</p></div></div>
 <div class="card" id="updatesCard"><h2>Updates <span id="updatesHeadCount" class="countbadge" style="display:none"></span></h2>
 <div class="updatecountbox" id="updatesCountBox">📅 Today: <b>…</b> update(s)</div>
-<p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages. The red number is today's update count (1, 2, 3…), counted by Bangladesh (Dhaka) date. It refreshes automatically.</p>
-<button class="ghost" onclick="loadActivity()">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
+<p class="hint">Latest student activity: profile changes (old -&gt; new), sign ups, payment proof, activation codes and Help messages. Quick Find-er lal badge-e sudhu <b>notun (unseen)</b> update dekhabe — Updates khulle seen hoye badge chole jabe, pore notun update ele abar 1, 2 kore dekhabe. Today count Bangladesh (Dhaka) date onujayi. It refreshes automatically.</p>
+<button class="ghost" onclick="loadActivity(false,true)">Refresh Updates</button> <button class="bad" onclick="clearActivity()">Delete All Updates</button>
 <div id="activityList">Loading...</div></div>
 <div class="card" id="noticeCard"><h2>Send Notice to All Students 🔔</h2>
 <p class="hint">One Send tap: every app user gets the notice on the bell icon, phone notification (if permission allowed), and announcement email to their registered Gmail. Example: new course launch, live class time, exam suggestion.</p>
@@ -629,15 +629,26 @@ async function saveDesc(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
   oldPrice:+v('coldp')||null,chapters:+v('cchapters')||null,department:v('cdept'),segment:v('csem'),bkash:v('cbkash'),nagad:v('cnagad'),description:v('desc')})});
   $('cErr').textContent='Course saved. Students will see it automatically in the app.';loadCourses();loadSummary();}catch(e){$('cErr').textContent=e.message;}}
 function dhakaDateKey(d){try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}}
-async function loadActivity(silent){try{const j=await api('/api/admin/activity');
+let actLast=null,actMarkingSeen=false;
+function updatesBadge(unseen){['updatesNavCount','updatesHeadCount'].forEach(id=>{const b=$(id);if(b){b.textContent=unseen;b.style.display=(unseen>0)?'inline-block':'none';b.title='New updates since you last opened Updates';}});}
+function updatesCardVisible(){const c=$('updatesCard');if(!c)return false;const r=c.getBoundingClientRect();return r.bottom>80&&r.top<window.innerHeight-80;}
+async function markUpdatesSeen(){if(!actLast||actMarkingSeen||!((actLast.unseenCount||0)>0))return;actMarkingSeen=true;
+ try{const j=await api('/api/admin/activity/seen',{method:'POST',body:JSON.stringify({seq:actLast.latestSeq})});
+  actLast={...actLast,unseenCount:j.unseenCount||0,seenSeq:j.seenSeq};updatesBadge(actLast.unseenCount);
+  const box=$('updatesCountBox');if(box&&actLast.todayCount!=null)box.innerHTML=box.innerHTML.replace(/·&nbsp; <b>\d+<\/b> notun \(unseen\)/,'·&nbsp; <b>'+actLast.unseenCount+'</b> notun (unseen)');
+ }catch(e){/* badge stays; next open retries */}actMarkingSeen=false;}
+async function openUpdates(){updatesBadge(0);goAdminSection('updatesCard');await loadActivity(false,true);}
+async function loadActivity(silent,markSeen){try{const j=await api('/api/admin/activity');
   const list=j.activity||[];
   const todayKey=j.todayDate||dhakaDateKey(new Date());
   const todayListed=list.filter(a=>dhakaDateKey(new Date(a.at))===todayKey).length;
   const todayCount=(typeof j.todayCount==='number')?j.todayCount:todayListed;
   const totalCount=(typeof j.totalCount==='number')?j.totalCount:list.length;
-  ['updatesNavCount','updatesHeadCount'].forEach(id=>{const b=$(id);if(b){b.textContent=todayCount;b.style.display='inline-block';b.title="Today's updates";}});
+  const unseenCount=(typeof j.unseenCount==='number')?j.unseenCount:todayCount;
+  actLast={unseenCount,latestSeq:j.latestSeq||0,seenSeq:j.seenSeq||0,todayCount};
+  updatesBadge(unseenCount);
   const todayLabel=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Dhaka',day:'numeric',month:'short',year:'numeric'}).format(new Date());
-  if($('updatesCountBox'))$('updatesCountBox').innerHTML='📅 Today ('+esc(todayLabel)+'): <b>'+todayCount+'</b> update(s) &nbsp;·&nbsp; Total saved: <b>'+totalCount+'</b>';
+  if($('updatesCountBox'))$('updatesCountBox').innerHTML='📅 Today ('+esc(todayLabel)+'): <b>'+todayCount+'</b> update(s) &nbsp;·&nbsp; <b>'+unseenCount+'</b> notun (unseen) &nbsp;·&nbsp; Total saved: <b>'+totalCount+'</b>';
   const icons={profile:'✎',signup:'👤',proof:'🧾',code:'🔑',help:'💬',verify:'✉'};
   let todaySeen=0,group='';
   $('activityList').innerHTML=list.length?list.map(a=>{
@@ -649,6 +660,7 @@ async function loadActivity(silent){try{const j=await api('/api/admin/activity')
    return head+`<p style="border-bottom:1px solid #e3ebf1;padding:8px 0;margin:0">${num}${icons[a.type]||'•'} <b>${esc(a.type)}</b> - ${esc(a.detail)}<br><small>${esc(a.email)} · ${new Date(a.at).toLocaleString()}</small> <button class="bad" onclick="delActivity('${a.id}')">Delete</button></p>`;
   }).join('')
    :'<p>No updates yet.</p>';
+  if(markSeen||updatesCardVisible())await markUpdatesSeen();
  }catch(e){if(!silent)$('activityList').textContent=e.message;}}
 async function delActivity(id){try{await api('/api/admin/activity/'+id,{method:'DELETE'});loadActivity();}catch(e){alert(e.message);}}
 async function clearActivity(){if(!confirm('Delete all updates?'))return;try{await api('/api/admin/activity/clear',{method:'POST',body:'{}'});loadActivity();}catch(e){alert(e.message);}}
@@ -1120,6 +1132,8 @@ async function autoRefreshAdmin(){
 try{const waObs=new IntersectionObserver(es=>{es.forEach(e=>{
   if(e.isIntersecting&&tok)markWebsiteViewsSeen();});},{threshold:0.08});
  const waCardEl=$('websiteViewsCard');if(waCardEl)waObs.observe(waCardEl);}catch(e){}
+try{const upObs=new IntersectionObserver(es=>{es.forEach(e=>{if(e.isIntersecting&&tok)markUpdatesSeen();});},{threshold:0.08});
+ const upCardEl=$('updatesCard');if(upCardEl)upObs.observe(upCardEl);}catch(e){}
 setInterval(autoRefreshAdmin,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoRefreshAdmin();});
 </script></body></html>
