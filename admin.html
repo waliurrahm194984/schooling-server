@@ -143,7 +143,18 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
 <label>bKash Number (all courses/products) <input id="bkashSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Nagad Number (all courses/products) <input id="nagadSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
-<button class="btn" onclick="saveWaSetting()">Save Contact Settings</button>
+<h3>Website Social Links (footer)</h3>
+<p class="hint">Paste your page/channel links. They show in the website footer automatically. Leave blank to hide.</p>
+<label>Facebook Link <input id="facebookSetting" placeholder="https://www.facebook.com/..." inputmode="url"></label>
+<label>YouTube Link <input id="youtubeSetting" placeholder="https://www.youtube.com/@..." inputmode="url"></label>
+<label>Instagram Link <input id="instagramSetting" placeholder="https://www.instagram.com/..." inputmode="url"></label>
+<h3>Website Settings</h3>
+<p class="hint">Control the public website from here. Courses you add/edit above appear on the website automatically. Leave a box blank to use the default text. WhatsApp, email and social links above also show on the website.</p>
+<label>Website Banner Title <input id="websiteBannerTitleSetting" placeholder="Diploma Learning, made easy" maxlength="120"></label>
+<label>Website Banner Subtitle <textarea id="websiteBannerSubtitleSetting" rows="2" maxlength="300" placeholder="Online courses for diploma students in Bangladesh — clear video lessons, notes, live class updates and teacher support."></textarea></label>
+<label>Our Services Text <textarea id="websiteServicesTextSetting" rows="3" maxlength="600" placeholder="Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help."></textarea></label>
+<label>Play Store Coming Soon Text <textarea id="websitePlayStoreTextSetting" rows="2" maxlength="300" placeholder="Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website."></textarea></label>
+<button class="btn" onclick="saveWaSetting()">Save Contact &amp; Website Settings</button>
 <div id="waSettingMsg" class="hint"></div></div>
 <div class="card" id="teacherCard"><h2>Teacher Panel (Home)</h2>
 <p class="hint">Teacher cards shown on the app Home screen, sliding left-right. Add photo, name, introduction and where the teacher studied.</p>
@@ -950,7 +961,7 @@ async function removeSpecialAccount(em){
     $('specialMsg').textContent='Removed: '+em+'.';
     loadUsers(true);
   }catch(e){$('specialErr').textContent=e.message;}}
-async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';document.getElementById('bkashSetting').value=(j.settings&&j.settings.bkashNumber)||'';document.getElementById('nagadSetting').value=(j.settings&&j.settings.nagadNumber)||'';}catch(e){}}
+async function loadWaSetting(){try{const j=await api('/api/admin/settings');document.getElementById('waSetting').value=(j.settings&&j.settings.whatsappNumber)||'';document.getElementById('emailSetting').value=(j.settings&&j.settings.contactEmail)||'';document.getElementById('bkashSetting').value=(j.settings&&j.settings.bkashNumber)||'';document.getElementById('nagadSetting').value=(j.settings&&j.settings.nagadNumber)||'';document.getElementById('facebookSetting').value=(j.settings&&j.settings.facebookUrl)||'';document.getElementById('youtubeSetting').value=(j.settings&&j.settings.youtubeUrl)||'';document.getElementById('instagramSetting').value=(j.settings&&j.settings.instagramUrl)||'';document.getElementById('websiteBannerTitleSetting').value=(j.settings&&j.settings.websiteBannerTitle)||'';document.getElementById('websiteBannerSubtitleSetting').value=(j.settings&&j.settings.websiteBannerSubtitle)||'';document.getElementById('websiteServicesTextSetting').value=(j.settings&&j.settings.websiteServicesText)||'';document.getElementById('websitePlayStoreTextSetting').value=(j.settings&&j.settings.websitePlayStoreText)||'';}catch(e){}}
 let appControl={maintenance:false,slowMode:false,slowDelayMs:2000,maintenanceMessage:''};
 function renderAppControl(){
   $('acState').innerHTML='Maintenance: <b>'+(appControl.maintenance?'ON (app OFF for students)':'OFF')+'</b> · Slow Mode: <b>'+(appControl.slowMode?('ON ('+(appControl.slowDelayMs/1000)+'s delay)'):'OFF')+'</b>';
@@ -971,10 +982,10 @@ function toggleSlowMode(){
   saveAppControl({slowMode:!appControl.slowMode,slowDelayMs:parseInt($('acDelay').value)||2000},
     appControl.slowMode?'Slow Mode OFF. App is fast again.':'Slow Mode ON. Student app responses are delayed.');}
 async function saveWaSetting(){const v=document.getElementById('waSetting').value.trim();const em=document.getElementById('emailSetting').value.trim();
- try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em,bkashNumber:document.getElementById('bkashSetting').value.trim(),nagadNumber:document.getElementById('nagadSetting').value.trim()})});
+ try{const j=await api('/api/admin/settings',{method:'POST',body:JSON.stringify({whatsappNumber:v,contactEmail:em,bkashNumber:document.getElementById('bkashSetting').value.trim(),nagadNumber:document.getElementById('nagadSetting').value.trim(),facebookUrl:document.getElementById('facebookSetting').value.trim(),youtubeUrl:document.getElementById('youtubeSetting').value.trim(),instagramUrl:document.getElementById('instagramSetting').value.trim(),websiteBannerTitle:document.getElementById('websiteBannerTitleSetting').value.trim(),websiteBannerSubtitle:document.getElementById('websiteBannerSubtitleSetting').value.trim(),websiteServicesText:document.getElementById('websiteServicesTextSetting').value.trim(),websitePlayStoreText:document.getElementById('websitePlayStoreTextSetting').value.trim()})});
  document.getElementById('waSetting').value=j.settings.whatsappNumber||'';
  document.getElementById('emailSetting').value=j.settings.contactEmail||'';
- document.getElementById('bkashSetting').value=j.settings.bkashNumber||'';document.getElementById('nagadSetting').value=j.settings.nagadNumber||'';document.getElementById('waSettingMsg').textContent='Saved. Contact and payment numbers auto-update in the app for all courses/products.';}
+ document.getElementById('bkashSetting').value=j.settings.bkashNumber||'';document.getElementById('nagadSetting').value=j.settings.nagadNumber||'';document.getElementById('facebookSetting').value=j.settings.facebookUrl||'';document.getElementById('youtubeSetting').value=j.settings.youtubeUrl||'';document.getElementById('instagramSetting').value=j.settings.instagramUrl||'';document.getElementById('websiteBannerTitleSetting').value=j.settings.websiteBannerTitle||'';document.getElementById('websiteBannerSubtitleSetting').value=j.settings.websiteBannerSubtitle||'';document.getElementById('websiteServicesTextSetting').value=j.settings.websiteServicesText||'';document.getElementById('websitePlayStoreTextSetting').value=j.settings.websitePlayStoreText||'';document.getElementById('waSettingMsg').textContent='Saved permanently. Contact/payment numbers auto-update in the app; website banner, services, Play Store text, WhatsApp, email and social links auto-update on the website.';}
  catch(e){document.getElementById('waSettingMsg').textContent=e.message;}}
 
 

@@ -34,7 +34,7 @@ const SB_KEY = (process.env.SUPABASE_SERVICE_KEY||'').trim();
 const SB_BUCKET = (process.env.SUPABASE_BUCKET||'schooling-files').trim();
 const DURABLE = !!(SB_URL && SB_KEY);
 const storageState = {mode: DURABLE?'supabase':'local', lastSavedAt:null, lastError:null};
-let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:''}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
+let db = {users:{}, videos:[], courses:[], activationCodes:[], messages:[], settings:{whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:'',facebookUrl:'',youtubeUrl:'',instagramUrl:'',websiteBannerTitle:'',websiteBannerSubtitle:'',websiteServicesText:'',websitePlayStoreText:''}, codeSettings:{prefix:'RAC',suffix:'WALIUR'}};
 try { db = JSON.parse(fs.readFileSync(DB_FILE,'utf8')); } catch(e) {}
 function logActivity(type,email,detail){db.activity.unshift({id:crypto.randomBytes(6).toString('hex'),type,email,detail,at:new Date().toISOString()});
   if(db.activity.length>1000)db.activity.length=1000;}
@@ -52,6 +52,8 @@ const cleanSemester=v=>{const n=parseInt(v,10);return n>=1&&n<=8?n:null;};
 const cleanCategory=v=>['english','semester','general'].includes(String(v||'').toLowerCase())?String(v).toLowerCase():null;
 const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electronics','Architecture','Textile','Automobile','Other'];
 const cleanDepartment=v=>DEPARTMENTS.find(d=>d.toLowerCase()===String(v||'').trim().toLowerCase())||'';
+const WEBSITE_DEFAULTS={bannerTitle:'Diploma Learning, made easy',bannerSubtitle:'Online courses for diploma students in Bangladesh — clear video lessons, notes, live class updates and teacher support.',servicesText:'Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help — everything a diploma student needs in one app.',playStoreText:'Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website.'};
+function websiteSettings(){const s=db.settings||{};return{bannerTitle:s.websiteBannerTitle||WEBSITE_DEFAULTS.bannerTitle,bannerSubtitle:s.websiteBannerSubtitle||WEBSITE_DEFAULTS.bannerSubtitle,servicesText:s.websiteServicesText||WEBSITE_DEFAULTS.servicesText,playStoreText:s.websitePlayStoreText||WEBSITE_DEFAULTS.playStoreText};}
 function normalizeDb(){
 if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
 if(!db.permanentlyDeleted||typeof db.permanentlyDeleted!=='object'||Array.isArray(db.permanentlyDeleted)) db.permanentlyDeleted={courses:[],products:[]};
@@ -71,9 +73,10 @@ if(!Array.isArray(db.messages)) db.messages=[];
 if(!Array.isArray(db.notices)) db.notices=[];
 db.notices.forEach(n=>{if(!Array.isArray(n.readBy))n.readBy=[];if(!Array.isArray(n.deletedBy))n.deletedBy=[];});
 if(!Array.isArray(db.activity)) db.activity=[];
-if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:''};
+if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:'',facebookUrl:'',youtubeUrl:'',instagramUrl:'',websiteBannerTitle:'',websiteBannerSubtitle:'',websiteServicesText:'',websitePlayStoreText:''};
 if(db.settings.bkashNumber==null)db.settings.bkashNumber='';if(db.settings.nagadNumber==null)db.settings.nagadNumber='';
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
+['facebookUrl','youtubeUrl','instagramUrl','websiteBannerTitle','websiteBannerSubtitle','websiteServicesText','websitePlayStoreText'].forEach(k=>{if(db.settings[k]==null)db.settings[k]='';});
 if(!Array.isArray(db.teachers)) db.teachers=[
  {id:'t1',name:'Teacher',intro:'Founder and main teacher of Schooling. RAC course teacher.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
  {id:'t2',name:'Teacher Name',intro:'Teacher introduction will be added here.',studiedAt:'Studied at: (placeholder - edit from admin)',photo:''},
@@ -430,7 +433,7 @@ function sendSmtpTo(toAddr, subject, text, html){
 
 // ---- http helpers ----
 const ALLOWED_ORIGINS=new Set(['https://appassets.androidplatform.net',
-  'https://schooling-lw92.onrender.com','http://localhost:3000','http://127.0.0.1:3000']);
+  'https://schooling-lw92.onrender.com','https://waliurrahm194984.github.io','http://localhost:3000','http://127.0.0.1:3000']);
 function secHeaders(req){
   const h={'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
     'Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(),microphone=(self),geolocation=()',
@@ -618,7 +621,7 @@ const server = http.createServer(async (req,res)=>{
   // delay to student JSON API only - never to admin or file/video streaming.
   const ac=db.appControl||{};
   const isFilePath=/(-file\/|\/voice\/|lesson-note|suggestion-file|admin\/proof|product-proof)/.test(p);
-  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&p!=='/api/course-cover'&&!p.startsWith('/api/admin/')){
+  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&p!=='/api/course-cover'&&p!=='/api/public-courses'&&!p.startsWith('/api/admin/')){
     if(ac.maintenance) return send(res,503,{error:ac.maintenanceMessage||'Schooling is under maintenance. Please try again later.',maintenance:true});
     if(ac.slowMode&&!isFilePath) await new Promise(r=>setTimeout(r,Math.min(5000,Math.max(500,parseInt(ac.slowDelayMs)||2000))));
   }
@@ -630,7 +633,22 @@ const server = http.createServer(async (req,res)=>{
       const m=c&&String(c.cover||'').match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
       if(!m)return send(res,404,{error:'Cover not found.'});
       const buf=Buffer.from(m[2],'base64');res.writeHead(200,{'Content-Type':m[1],'Content-Length':buf.length,'Cache-Control':'public, max-age=86400, immutable',...secHeaders(req)});return res.end(buf);}
-    if (p==='/' ) { res.writeHead(200,{'Content-Type':'text/html',...secHeaders(req)}); return res.end('<h2>Schooling server is running.</h2>'); }
+    if (p==='/'||p==='/index.html') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'public, max-age=3600',...secHeaders(req)}); return res.end(fs.readFileSync(path.join(__dirname,'website.html'))); }
+    if (p==='/robots.txt') { res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://schooling-lw92.onrender.com/sitemap.xml\n'); }
+    if (p==='/sitemap.xml') { res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://schooling-lw92.onrender.com/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>'); }
+    if (p==='/logo.png'||p==='/favicon.ico') { const f=path.join(__dirname,'logo.png'); res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=604800',...secHeaders(req)}); return res.end(fs.readFileSync(f)); }
+    if (p==='/manifest.webmanifest') { res.writeHead(200,{'Content-Type':'application/manifest+json; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end(JSON.stringify({name:'Schooling | স্কুলিং',short_name:'Schooling',description:'Schooling Edu — diploma courses in Bangladesh',start_url:'/',display:'standalone',background_color:'#07163a',theme_color:'#07163a',icons:[{src:'/logo.png',sizes:'512x512',type:'image/png',purpose:'any'}]})); }
+    if (p==='/sw.js') { res.writeHead(200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-cache',...secHeaders(req)}); return res.end("self.addEventListener('fetch',function(e){});"); }
+    if (p==='/download'||p==='/download/Schooling.apk') {
+      const apkUrl=String(process.env.APK_DOWNLOAD_URL||'').trim();
+      if(/^https:\/\//.test(apkUrl)){ res.writeHead(302,{Location:apkUrl,'Cache-Control':'no-store',...secHeaders(req)}); return res.end(); }
+      const apkFile=path.join(__dirname,'Schooling.apk');
+      if(fs.existsSync(apkFile)){ const st=fs.statSync(apkFile); res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':st.size,'Content-Disposition':'attachment; filename="Schooling.apk"','Cache-Control':'no-store',...secHeaders(req)}); return fs.createReadStream(apkFile).pipe(res); }
+      res.writeHead(503,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',...secHeaders(req)});
+      return res.end('<h2>Schooling app download is being prepared.</h2><p>Please email <a href="mailto:schoolingedu057@gmail.com">schoolingedu057@gmail.com</a> to get the app.</p>'); }
+    if (p==='/api/public-courses' && req.method==='GET') {
+      // Public website course list: admin adds/edits a course -> website updates automatically. No payment numbers here.
+      return send(res,200,{courses:activeCourses().map(c=>{const o=pubCourse(c,null);delete o.bkash;delete o.nagad;delete o.enrollment;return o;}),social:{facebookUrl:db.settings.facebookUrl||'',youtubeUrl:db.settings.youtubeUrl||'',instagramUrl:db.settings.instagramUrl||''},contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com',whatsappNumber:db.settings.whatsappNumber||'',website:websiteSettings()}); }
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
       'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Robots-Tag':'noindex, nofollow','Cross-Origin-Opener-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
@@ -1110,7 +1128,7 @@ const server = http.createServer(async (req,res)=>{
         return send(res,200,{settings:db.settings});
       if (p==='/api/admin/settings' && req.method==='POST'){
         const b=await body(req);
-        let num=String(b.whatsappNumber||'').replace(/[^0-9]/g,'');
+        let num=String(b.whatsappNumber===undefined?(db.settings.whatsappNumber||''):b.whatsappNumber).replace(/[^0-9]/g,'');
         if(num.startsWith('880')) num='0'+num.slice(3);
         if(num && !/^01[3-9]\d{8}$/.test(num)) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
         const email=String(b.contactEmail==null?(db.settings.contactEmail||'') : b.contactEmail).trim().toLowerCase();
@@ -1120,8 +1138,21 @@ const server = http.createServer(async (req,res)=>{
         const ng=b.nagadNumber===undefined?(db.settings.nagadNumber||''):cleanPay(b.nagadNumber);
         if(bk&&!/^01[3-9]\d{8}$/.test(bk)) return send(res,400,{error:'Enter a valid bKash number (01XXXXXXXXX).'});
         if(ng&&!/^01[3-9]\d{8}$/.test(ng)) return send(res,400,{error:'Enter a valid Nagad number (01XXXXXXXXX).'});
-        db.settings.whatsappNumber=num; db.settings.contactEmail=email; db.settings.bkashNumber=bk; db.settings.nagadNumber=ng; save();
-        return send(res,200,{settings:db.settings});
+        const cleanSocial=(v,hosts,label)=>{if(v===undefined)return null;const u=String(v||'').trim();if(!u)return '';let x;try{x=new URL(u);}catch(e){return {error:'Enter a valid '+label+' link.'};}if(x.protocol!=='https:'||!hosts.some(h=>x.hostname===h||x.hostname.endsWith('.'+h)))return {error:'Enter a valid '+label+' link (https://...).'};return x.href.slice(0,500);};
+        const fb=cleanSocial(b.facebookUrl,['facebook.com','fb.com'],'Facebook');
+        const yt=cleanSocial(b.youtubeUrl,['youtube.com','youtu.be'],'YouTube');
+        const ig=cleanSocial(b.instagramUrl,['instagram.com'],'Instagram');
+        for(const v of [fb,yt,ig]) if(v&&v.error) return send(res,400,{error:v.error});
+        const cleanWeb=(v,cur,max)=>v===undefined?(cur||''):String(v||'').trim().slice(0,max);
+        db.settings.whatsappNumber=num; db.settings.contactEmail=email; db.settings.bkashNumber=bk; db.settings.nagadNumber=ng;
+        if(fb!==null)db.settings.facebookUrl=fb; if(yt!==null)db.settings.youtubeUrl=yt; if(ig!==null)db.settings.instagramUrl=ig;
+        db.settings.websiteBannerTitle=cleanWeb(b.websiteBannerTitle,db.settings.websiteBannerTitle,120);
+        db.settings.websiteBannerSubtitle=cleanWeb(b.websiteBannerSubtitle,db.settings.websiteBannerSubtitle,300);
+        db.settings.websiteServicesText=cleanWeb(b.websiteServicesText,db.settings.websiteServicesText,600);
+        db.settings.websitePlayStoreText=cleanWeb(b.websitePlayStoreText,db.settings.websitePlayStoreText,300);
+        try{await flushSave();}catch(e){return send(res,500,{error:'Settings could not be saved permanently. Please try again.'});}
+        logActivity('settings','admin','Contact / website settings updated.');
+        return send(res,200,{settings:db.settings,website:websiteSettings()});
       }
       if (p==='/api/admin/app-control' && req.method==='GET')
         return send(res,200,{appControl:db.appControl});
