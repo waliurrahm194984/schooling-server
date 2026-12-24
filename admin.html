@@ -101,7 +101,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Ja khujcho, oi button-e tap koro — soja oi segment-e niye jabe.</p>
 <div class="quickgrid">
 <button type="button" onclick="goAdminSection('summaryCard')">Summary</button>
-<button type="button" class="qwebsite" onclick="loadWebsiteAnalytics();goAdminSection('websiteControlCard')">🌐 Website Control</button>
+<button type="button" class="qwebsite" onclick="loadWebsiteAnalytics();goAdminSection('websiteControlCard')">🌐 Web Admin</button>
 <button type="button" onclick="loadWebsiteAnalytics();goAdminSection('websiteViewsCard')">Website Views <span id="websiteNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
 <button type="button" onclick="loadActivity();goAdminSection('updatesCard')">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
@@ -126,7 +126,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
 </div>
-<div class="card" id="websiteControlCard" style="border:2px solid #c99700"><h2>🌐 Website Control</h2>
+<div class="card" id="websiteControlCard" style="border:2px solid #c99700"><h2>🌐 Web Admin</h2>
 <p class="hint"><b>Ekbar admin password diye login korlei app + website — sob control ekhanei.</b> Alada website password lagbe na. Niche jekono button-e tap koro, soja oi setting-e niye jabe; Save korlei website-e auto-update hobe.</p>
 <div class="webgrid">
 <a class="primary" href="/" target="_blank" rel="noopener">🌐 Open Website</a>
@@ -143,6 +143,22 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button type="button" onclick="goWebsiteField('youtubeSetting')">YouTube Link</button>
 <button type="button" onclick="goWebsiteField('instagramSetting')">Instagram Link</button>
 </div>
+<h3>Website Edit — All Controls</h3>
+<label>WhatsApp Number / Link <input id="waSetting" placeholder="01XXXXXXXXX or https://wa.me/8801XXXXXXXXX"></label>
+<label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
+<h3>Website Social Links (footer)</h3>
+<p class="hint">Paste your page/channel links. They show in the website footer automatically. Leave blank to hide.</p>
+<label>Facebook Link <input id="facebookSetting" placeholder="https://www.facebook.com/..." inputmode="url"></label>
+<label>YouTube Link <input id="youtubeSetting" placeholder="https://www.youtube.com/@..." inputmode="url"></label>
+<label>Instagram Link <input id="instagramSetting" placeholder="https://www.instagram.com/..." inputmode="url"></label>
+<h3>Website Settings</h3>
+<p class="hint">Control the public website from here. Courses you add/edit above appear on the website automatically. Leave a box blank to use the default text. WhatsApp, email and social links above also show on the website.</p>
+<label>Website Banner Title <input id="websiteBannerTitleSetting" placeholder="Diploma Learning, made easy" maxlength="120"></label>
+<label>Website Banner Subtitle <textarea id="websiteBannerSubtitleSetting" rows="2" maxlength="300" placeholder="Online courses for diploma students in Bangladesh — clear video lessons, notes, live class updates and teacher support."></textarea></label>
+<label>Our Services Text <textarea id="websiteServicesTextSetting" rows="3" maxlength="600" placeholder="Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help."></textarea></label>
+<label>Play Store Coming Soon Text <textarea id="websitePlayStoreTextSetting" rows="2" maxlength="300" placeholder="Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website."></textarea></label>
+<button class="btn" onclick="saveWaSetting()">Save Contact &amp; Website Settings</button>
+<div id="waSettingMsg" class="hint"></div>
 <p class="hint">Course add/edit/delete, price, Free/Buy/Coming Soon — Courses theke change korlei website-er Running Courses-eo auto-update hoy. Website-er sob lekha/link ek jaygay (Contact Settings) save hoy, tai duplicate/conflict hobe na.</p>
 </div>
 <div class="card" id="websiteViewsCard"><h2>Website Views &amp; APK Downloads</h2>
@@ -168,23 +184,10 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <h3>Sent Notices</h3><div id="noticeList">Loading...</div></div>
 <div class="card" id="contactCard"><h2>Contact Settings</h2>
 <p class="hint">WhatsApp, email, and global bKash/Nagad numbers. Global payment numbers show on every course and product in the app automatically (a course/product own number, if set, is used instead). Edit anytime - no app update needed.</p>
-<label>WhatsApp Number / Link <input id="waSetting" placeholder="01XXXXXXXXX or https://wa.me/8801XXXXXXXXX"></label>
-<label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
 <label>bKash Number (all courses/products) <input id="bkashSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Nagad Number (all courses/products) <input id="nagadSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
-<h3>Website Social Links (footer)</h3>
-<p class="hint">Paste your page/channel links. They show in the website footer automatically. Leave blank to hide.</p>
-<label>Facebook Link <input id="facebookSetting" placeholder="https://www.facebook.com/..." inputmode="url"></label>
-<label>YouTube Link <input id="youtubeSetting" placeholder="https://www.youtube.com/@..." inputmode="url"></label>
-<label>Instagram Link <input id="instagramSetting" placeholder="https://www.instagram.com/..." inputmode="url"></label>
-<h3>Website Settings</h3>
-<p class="hint">Control the public website from here. Courses you add/edit above appear on the website automatically. Leave a box blank to use the default text. WhatsApp, email and social links above also show on the website.</p>
-<label>Website Banner Title <input id="websiteBannerTitleSetting" placeholder="Diploma Learning, made easy" maxlength="120"></label>
-<label>Website Banner Subtitle <textarea id="websiteBannerSubtitleSetting" rows="2" maxlength="300" placeholder="Online courses for diploma students in Bangladesh — clear video lessons, notes, live class updates and teacher support."></textarea></label>
-<label>Our Services Text <textarea id="websiteServicesTextSetting" rows="3" maxlength="600" placeholder="Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help."></textarea></label>
-<label>Play Store Coming Soon Text <textarea id="websitePlayStoreTextSetting" rows="2" maxlength="300" placeholder="Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website."></textarea></label>
-<button class="btn" onclick="saveWaSetting()">Save Contact &amp; Website Settings</button>
-<div id="waSettingMsg" class="hint"></div></div>
+<button class="btn" onclick="saveWaSetting()">Save Contact Settings</button>
+</div>
 <div class="card" id="teacherCard"><h2>Teacher Panel (App + Website)</h2>
 <p class="hint">Teacher cards shown on the app Home screen and website Teacher Panel, auto-sliding left-right. Add/edit/delete here — app and website update automatically. Order: 1 = first.</p>
 <input id="tName" placeholder="Teacher name">
