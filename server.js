@@ -770,6 +770,19 @@ function bindOrMigrateDevice(u,primary,legacy,dname){
     u.deviceId=primary;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
     if(dname)u.deviceName=dname;return {result:'migrated',tokenDeviceId:primary};
   }
+  // Same phone, same password, no Forgot Password (user rule 2026-12-24):
+  // legacy UUID was lost (uninstall/data-clear) but the exact bound device
+  // name/model/Android version matches and password/code already verified
+  // by caller -> recognise the same phone once and rebind. One-time only;
+  // a later ID change needs admin Device Reset or Gmail OTP. Stable-bound
+  // accounts never rebind this way (different stable ID = different phone).
+  const normName=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
+  if(presented&&!isStableDeviceId(u.deviceId)&&!u.deviceNameRebindUsed
+     &&dname&&u.deviceName&&normName(dname)===normName(u.deviceName)){
+    u.deviceId=presented;u.deviceNameRebindUsed=true;
+    u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
+    return {result:'rebound',tokenDeviceId:presented};
+  }
   return null;
 }
 const cleanDeviceName = v => String(v||'').replace(/[<>"']/g,'').trim().slice(0,80);
@@ -957,7 +970,7 @@ const server = http.createServer(async (req,res)=>{
       // re-download: next correct login binds that phone and auto-locks.
       // One-time only; permanent Unlock (multi-phone) is preserved.
       normalizeDeviceMode(u);
-      if(!u.deviceMultiUnlock){u.deviceResetPending=true;u.deviceUnlocked=false;}
+      if(!u.deviceMultiUnlock){u.deviceResetPending=true;u.deviceUnlocked=false;u.deviceNameRebindUsed=false;}
       logActivity('reset',em,em+' reset password with OTP code.'+(u.deviceMultiUnlock?' Device stays unlocked for all phones.':' Next login will auto-lock to that phone.')); save();
       return send(res,200,{ok:true,message:'Password changed. Please login with your new password.'});
     }
@@ -992,6 +1005,7 @@ const server = http.createServer(async (req,res)=>{
       if(wasResetPending&&bindResult==='bound')logActivity('device',em,em+' logged in from a new device'+(dname?' ('+dname+')':'')+' - device auto-locked to this phone.');
       if(bindResult==='multi')logActivity('device',em,em+' logged in'+(dname?' ('+dname+')':'')+' - unlocked account, all phones allowed.');
       if(bindResult==='migrated')logActivity('device',em,em+' same phone recognised after app update - device binding upgraded to stable ID.');
+      if(bindResult==='rebound')logActivity('device',em,em+' same phone recognised by exact device name with correct password - device rebound and auto-locked.');
       u.lastLoginAt=new Date().toISOString(); u.lastDeviceId=bind.tokenDeviceId||u.deviceId||null; if(dname)u.lastDeviceName=dname; save();
       // First login device name must be permanent in admin: wait for the
       // durable (Supabase) write before replying when a name was captured.
@@ -1634,12 +1648,12 @@ const server = http.createServer(async (req,res)=>{
           // 1. DEVICE RESET (one-time): next correct login from any phone
           // binds + auto-locks to that phone; old phone then rejected.
           // Clears permanent unlock. Course access kept; phone not wiped.
-          u.deviceResetPending=true; u.deviceMultiUnlock=false; u.deviceUnlocked=false;
+          u.deviceResetPending=true; u.deviceMultiUnlock=false; u.deviceUnlocked=false; u.deviceNameRebindUsed=false;
           logActivity('device','admin','Device reset for '+email+' - next login from a new phone will auto-lock permanently to that phone. Course access kept.');}
         else if(action==='unlockDevice'){
           // 2. UNLOCK (ALL PHONES, permanent): premium/staff/team account
           // can login on any phone repeatedly; never auto-locks until Lock.
-          u.deviceMultiUnlock=true; u.deviceResetPending=false; u.deviceUnlocked=true;
+          u.deviceMultiUnlock=true; u.deviceResetPending=false; u.deviceUnlocked=true; u.deviceNameRebindUsed=false;
           logActivity('device','admin','Device unlocked for '+email+' - all phones allowed until admin locks it.');}
         else if(action==='lockDevice'){
           const target=u.lastDeviceId||u.deviceId;
