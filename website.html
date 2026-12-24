@@ -15,11 +15,22 @@
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"EducationalOrganization","name":"Schooling","alternateName":["স্কুলিং","Schooling Edu","Schooling Education","স্কুলিং এডুকেশন","স্কুলিং এডু","Diploma Learning","ডিপ্লোমা লার্নিং","Mechanical Engineering Learning","Diploma Mechanical Engineering","মেকানিক্যাল ইঞ্জিনিয়ারিং লার্নিং","ডিপ্লোমা মেকানিক্যাল ইঞ্জিনিয়ারিং","Schooling Bangladesh","Schooling Education Bangladesh","Diploma Education Bangladesh","স্কুলিং এডুকেশন বাংলাদেশ","ডিপ্লোমা এডুকেশন বাংলাদেশ"],"slogan":"Learn • Grow • Succeed","url":"https://schooling-lw92.onrender.com/","logo":"https://schooling-lw92.onrender.com/logo.png","email":"schoolingedu057@gmail.com","areaServed":"Bangladesh","knowsAbout":["Diploma Engineering", "Mechanical Engineering", "Refrigeration and Air Conditioning", "Machine Learning", "English", "Polytechnic semester courses", "Bangla video lessons", "Diploma exam suggestions"],"description":"Schooling Education (স্কুলিং এডুকেশন) Diploma Learning (ডিপ্লোমা লার্নিং) and Mechanical Engineering Learning (মেকানিক্যাল ইঞ্জিনিয়ারিং লার্নিং) platform in Bangladesh for Diploma Mechanical Engineering (ডিপ্লোমা মেকানিক্যাল ইঞ্জিনিয়ারিং) students with semester, RAC, Machine Learning and English courses."}</script>
 <style>
 *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#14213d;background:#f6f8ff;line-height:1.6}
-#installBar{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;align-items:center;gap:12px;padding:10px 14px;background:#fff;box-shadow:0 6px 24px #07163a33;transform:translateY(-110%);transition:transform .45s ease}
-#installBar.show{transform:none}#installBar img{width:48px;height:48px;border-radius:12px;object-fit:cover}
-#installBar .t{flex:1;min-width:0}#installBar b{font-size:18px;color:#07163a}#installBar small{display:block;color:#5b6b8c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.installBtn{background:#f5c542;color:#07163a;border:0;font-weight:900;padding:11px 20px;border-radius:999px;cursor:pointer;font-size:16px}
-#installClose{background:none;border:0;font-size:24px;cursor:pointer;color:#5b6b8c;padding:4px 8px}
+/* SMS / heads-up notification style install prompt */
+#installBar{position:fixed;top:calc(env(safe-area-inset-top,0px) + 10px);left:10px;right:10px;max-width:560px;margin:0 auto;z-index:9999;display:flex;align-items:flex-start;gap:11px;padding:13px 12px 13px 13px;background:rgba(255,255,255,.96);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4);border:1px solid rgba(7,22,58,.08);border-radius:26px;box-shadow:0 18px 48px rgba(0,0,0,.38),0 3px 12px rgba(0,0,0,.22);transform:translateY(calc(-100% - 28px)) scale(.96);opacity:0;pointer-events:none;transition:transform .62s cubic-bezier(.2,1.35,.32,1),opacity .3s ease;touch-action:pan-y;cursor:grab}
+#installBar.show{transform:none;opacity:1;pointer-events:auto}
+#installBar.dragging{transition:none;cursor:grabbing}
+#installBar img{width:46px;height:46px;border-radius:13px;object-fit:cover;flex:0 0 auto;box-shadow:0 3px 10px rgba(7,22,58,.25)}
+#installBar .t{flex:1;min-width:0;padding-top:1px}
+#installBar .appRow{display:flex;align-items:baseline;gap:6px;line-height:1.25}
+#installBar b{font-size:15px;color:#111827;letter-spacing:.2px}
+#installBar .now{font-size:12px;color:#8a94a6;white-space:nowrap}
+#installBar .now:before{content:"•";margin-right:6px}
+#installBar small{display:block;margin-top:2px;font-size:14.5px;line-height:1.35;color:#374151}
+.installBtn{align-self:center;background:#f5c542;color:#07163a;border:0;font-weight:900;padding:10px 17px;border-radius:999px;cursor:pointer;font-size:15px;box-shadow:0 4px 14px rgba(245,197,66,.55);flex:0 0 auto}
+.installBtn:active{transform:scale(.96)}
+#installClose{position:absolute;top:5px;right:7px;background:rgba(17,24,39,.07);border:0;width:24px;height:24px;border-radius:50%;font-size:14px;line-height:1;cursor:pointer;color:#6b7280;padding:0}
+@media(max-width:420px){#installBar{left:7px;right:7px;border-radius:24px;padding:12px 10px}.installBtn{padding:9px 13px;font-size:14px}#installBar small{font-size:13.5px}}
+@media(prefers-reduced-motion:reduce){#installBar{transition:opacity .2s ease}}
 header{background:radial-gradient(circle at 85% 10%,#f5c54255,transparent 34%),linear-gradient(135deg,#050f2e,#12306e 65%,#1d4b9b);color:#fff;padding:72px 20px 54px;text-align:center;overflow:hidden}
 header img.logo{width:132px;height:132px;border-radius:30px;box-shadow:0 18px 44px #0008;object-fit:cover}
 .brand{font-family:cursive;font-size:clamp(54px,11vw,92px);margin:6px 0 0;line-height:1.05}.brand span{color:#f5c542}
@@ -39,6 +50,7 @@ main{max-width:1080px;margin:auto;padding:30px 18px 60px}
 footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px}footer a{color:#f5c542}footer img{width:64px;border-radius:16px}
 .playBanner{margin-top:18px;background:linear-gradient(135deg,#07163a,#12306e);color:#fff;border-radius:20px;padding:26px;text-align:center}
 .playBanner h2{color:#fff}.playBadge{display:inline-block;border:2px solid #f5c542;color:#f5c542;font-weight:900;padding:10px 18px;border-radius:14px}
+.playIconBox{display:inline-flex;align-items:center;justify-content:center;background:#fff;border-radius:12px;padding:6px;margin-right:9px;vertical-align:middle;box-shadow:0 6px 18px #0007}.playLogo{width:34px;height:34px;display:block}.playIconBox.small{border-radius:8px;padding:3px;margin-right:7px}.playIconBox.small .playLogo{width:20px;height:20px}.playBadge{display:inline-flex;align-items:center}
 .contactBox{text-align:center}.waBtn{display:inline-flex;align-items:center;gap:10px;background:#25d366;color:#fff;font-weight:900;text-decoration:none;padding:12px 22px;border-radius:999px;font-size:17px}
 .waBtn svg,.socialBtn svg{width:24px;height:24px;flex:0 0 auto}.waSoon{display:inline-flex;align-items:center;gap:10px;background:#e8edf9;color:#5b6b8c;font-weight:800;padding:12px 22px;border-radius:999px}
 .mailLine{margin-top:14px;font-size:16px}.mailLine a{color:#0b1f4a;font-weight:800}
@@ -94,11 +106,59 @@ footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px
 #iosSheet .shareIco{display:inline-block;background:#eef3ff;border:1px solid #c9d6f5;border-radius:8px;padding:1px 9px;font-weight:800;color:#12306e}
 #iosSheet .note{background:#fff7dd;border:1px solid #f5c542;border-radius:14px;padding:12px 14px;font-size:15px}
 #iosClose{width:100%;margin-top:16px}
+
+/* Compact layout: less scrolling, small organized concept */
+body{line-height:1.45}
+header{padding:26px 14px 22px}
+header img.logo{width:72px;height:72px;border-radius:18px}
+.brand{font-size:clamp(40px,9vw,64px);margin:2px 0 0}
+.bn{font-size:16px;margin:2px}.tag{font-size:12px;letter-spacing:3px;margin:4px}
+#bannerTitle{font-size:clamp(18px,4vw,26px);margin:8px 0 0}
+#bannerSubtitle{margin:4px auto 0;max-width:640px;font-size:14px}
+.banner{padding:12px 2px 6px;gap:10px}
+.slide{flex:0 0 min(78vw,320px);border-radius:16px;padding:14px 16px}
+.slide h2{font-size:19px;margin:0 0 3px}.slide p{font-size:13.5px;margin:0 0 8px}
+.btn{padding:9px 16px;margin:3px;font-size:14px}
+main{padding:14px 12px 26px}
+main h2{font-size:21px;margin:16px 0 6px}
+main p{margin:6px 0}
+.card{border-radius:16px;padding:14px 16px}
+.card h2,.card h3{font-size:18px;margin:0 0 5px}
+.grid{gap:10px}
+#servicesText{font-size:14px;margin:2px 0 8px}
+.svcGrid{grid-template-columns:repeat(3,1fr)}
+.svcGrid .card{padding:12px;text-align:center}
+.svcGrid h3{font-size:15px}.svcGrid p{font-size:12.5px;margin:2px 0}
+#teacherSection p{margin:2px 0 6px;font-size:14px}
+.teacherTrack{gap:10px;padding:4px 2px 8px}
+.teacherCard{flex:0 0 min(76vw,280px);border-radius:18px;padding:16px 14px}
+.teacherCard img,.teacherAvatar{width:72px;height:72px;font-size:32px;border-width:3px}
+.teacherCard h3{font-size:19px;margin:8px 0 1px}
+.teacherBio{font-size:13px;margin:6px 0 0}
+.teacherNav button{width:34px;height:34px;font-size:18px}
+#courseGrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding:4px 2px 10px;scrollbar-width:none}
+#courseGrid::-webkit-scrollbar{display:none}
+#courseGrid .card{scroll-snap-align:start;flex:0 0 min(72vw,260px)}
+#courseGrid .card img.cover{height:96px;margin-bottom:8px}
+#courseGrid h3{font-size:16px}
+.price{font-size:18px}
+#buy ol{margin:6px 0;padding-left:20px}#buy li{margin:3px 0}
+.playBanner{margin-top:12px;border-radius:16px;padding:16px}
+.playBanner h2{font-size:19px;margin:0 0 4px}.playBanner p{margin:5px 0}
+.contactBox{margin-top:12px!important}
+footer{padding:18px 14px 84px}footer img{width:44px;border-radius:12px}
+details.seoBox{background:#fff;border-radius:16px;padding:12px 16px;margin-top:10px;box-shadow:0 10px 30px #14213d14}
+details.seoBox summary{cursor:pointer;font-weight:900;color:#0b1f4a;font-size:16px;list-style:none}
+details.seoBox summary::-webkit-details-marker{display:none}
+details.seoBox summary:after{content:" ▾";color:#c79a12}
+details.seoBox[open] summary:after{content:" ▴"}
+details.seoBox p{font-size:14px}
+@media(max-width:560px){.svcGrid{grid-template-columns:repeat(3,1fr);gap:7px}.svcGrid .card{padding:10px 6px}.svcGrid h3{font-size:13px}.svcGrid p{display:none}}
 </style></head><body>
 
 <div id="installBar" role="dialog" aria-label="Install Schooling app">
 <img src="/logo.png" alt="Schooling logo">
-<div class="t"><b>Schooling</b><small>স্কুলিং • Learn • Grow • Succeed</small></div>
+<div class="t"><div class="appRow"><b>Schooling</b><span class="now">now</span></div><small>স্কুলিং অ্যাপটা Install করো — সব কোর্স, ভিডিও আর নোট এক অ্যাপেই 🎓</small></div>
 <button class="installBtn" id="installBtn">Install</button>
 <button id="installClose" aria-label="Close">✕</button>
 </div>
@@ -121,15 +181,9 @@ footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px
 </header>
 
 <main>
-<section class="card"><h2>What is Schooling?</h2>
-<p><strong>Schooling</strong> (বাংলায় <strong>স্কুলিং</strong>) — <strong>Schooling Education</strong> (<strong>স্কুলিং এডুকেশন</strong>), also known as <strong>Schooling Edu</strong> (<strong>স্কুলিং এডু</strong>) — is a <strong>Diploma Learning</strong> (<strong>ডিপ্লোমা লার্নিং</strong>) and <strong>Mechanical Engineering Learning</strong> (<strong>মেকানিক্যাল ইঞ্জিনিয়ারিং লার্নিং</strong>) platform that helps Bangladeshi <strong>Diploma Mechanical Engineering</strong> (<strong>ডিপ্লোমা মেকানিক্যাল ইঞ্জিনিয়ারিং</strong>) students learn semester subjects step by step inside the Schooling Android app.</p></section>
-
-<section class="card" style="margin-top:18px"><h2>Diploma Engineering Courses in Bangladesh</h2>
-<p>Schooling is made for Bangladesh polytechnic students — ডিপ্লোমা ইঞ্জিনিয়ারিং শিক্ষার্থীদের জন্য semester-wise courses (ডিপ্লোমা সেমিস্টার কোর্স) across departments: Mechanical, Electrical, Civil, Computer, Power, Electronics, Architecture, Textile and Automobile. পলিটেকনিক কোর্সের video lessons, notes and suggestions are explained in easy Bangla, chapter by chapter, so every semester subject is simple to understand and ready for the exam.</p><p>For BTEB diploma students of government and private polytechnic institutes, Schooling offers diploma semester courses for Mechanical, Electrical, Civil, Computer, Power, Electronics, Architecture, Textile and Automobile departments — including RAC (Refrigeration and Air Conditioning), Machine Shop, diploma math, physics, chemistry, Bangla and English, with chapter-wise Bangla video lectures, notes, super suggestions and polytechnic exam preparation for Semester 1 to Semester 8.</p><p>Looking for an alternative to Karigori Pathshala (কারিগরি পাঠশালা), Softmax (সফটম্যাক্স) or Papel Educare (পাপেল এডুকেয়ার) for diploma study in Bangladesh? Schooling is an independent diploma learning platform where polytechnic students can compare semester-wise Bangla video lessons, chapter-wise notes, super suggestions and app-based courses before choosing. কারিগরি পাঠশালা, সফটম্যাক্স বা পাপেল এডুকেয়ারের বিকল্প খুঁজলে Schooling-এর ডিপ্লোমা কোর্সগুলো দেখে তুলনা করে নিতে পারো। Schooling is not affiliated with Karigori Pathshala, Softmax or Papel Educare; those names are mentioned only to help students compare their options.</p></section>
-
 <h2 id="services">Our Services</h2>
 <p id="servicesText">Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help — everything a diploma student needs in one app.</p>
-<div class="grid">
+<div class="grid svcGrid">
 <article class="card"><h3>🎬 Video Lessons</h3><p>Animated Bangla lessons that show how things actually work, chapter by chapter.</p></article>
 <article class="card"><h3>📝 Notes &amp; Suggestions</h3><p>Exam-ready notes and super suggestions inside the app.</p></article>
 <article class="card"><h3>🔴 Live Class &amp; Help</h3><p>Live class updates, notices and direct teacher help.</p></article>
@@ -146,7 +200,7 @@ footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px
 <h2 id="courses">Running Courses</h2>
 <div class="grid" id="courseGrid"><article class="card"><p>Loading latest courses…</p></article></div>
 
-<section class="card" id="buy" style="margin-top:22px"><h2>How to Buy a Course</h2>
+<section class="card" id="buy" style="margin-top:12px"><h2>How to Buy a Course</h2>
 <ol><li>Install the Schooling app and create your account.</li>
 <li>Open the course and tap <strong>Buy</strong>.</li>
 <li>Pay by bKash / Nagad (Send Money) shown in the app.</li>
@@ -154,20 +208,28 @@ footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px
 <li>After approval, tap <strong>View</strong> and start learning. Free courses open instantly.</li></ol>
 <a class="btn" href="/download">⬇ Install / Download App</a></section>
 
-<section class="card" style="margin-top:18px"><h2>Why students choose স্কুলিং</h2>
+<details class="seoBox"><summary>Why students choose স্কুলিং</summary>
 <ul><li>Easy Bangla explanation with diagrams and exam-ready notes</li>
 <li>Chapter-wise lessons: প্রথম অধ্যায়, দ্বিতীয় অধ্যায় and more</li>
 <li>Free and paid courses, live class and super suggestions</li>
 <li>One account, one phone — your bought course stays yours</li></ul>
-<p>Questions? Email <a class="contactEmailLink" href="mailto:schoolingedu057@gmail.com">schoolingedu057@gmail.com</a></p></section>
+<p>Questions? Email <a class="contactEmailLink" href="mailto:schoolingedu057@gmail.com">schoolingedu057@gmail.com</a></p></details>
 
-<section class="playBanner"><h2>▶ Google Play Store — Coming Soon</h2>
+<section class="playBanner"><h2><span class="playIconBox" aria-hidden="true"><svg class="playLogo" viewBox="0 0 64 64" role="img" aria-label="Google Play Store logo"><polygon points="18,7 18,57 36,32" fill="#00d2ff" stroke="#00d2ff" stroke-width="5" stroke-linejoin="round"/><polygon points="18,7 55,32 36,32" fill="#00f076" stroke="#00f076" stroke-width="5" stroke-linejoin="round"/><polygon points="18,57 55,32 36,32" fill="#ff3a44" stroke="#ff3a44" stroke-width="5" stroke-linejoin="round"/><polygon points="41,23 55,32 41,41 36,32" fill="#ffce00" stroke="#ffce00" stroke-width="4" stroke-linejoin="round"/></svg></span>Google Play Store — Coming Soon</h2>
 <p id="playStoreText">Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website.</p>
-<p><strong>সকল সেবা নিতে আমাদের অ্যাপটি ডাউনলোড করো।</strong><br>Download our app to get all services.</p><span class="playBadge">▶ GET IT ON Google Play — Coming Soon</span><br><br>
+<p><strong>সকল সেবা নিতে আমাদের অ্যাপটি ডাউনলোড করো।</strong><br>Download our app to get all services.</p><span class="playBadge"><span class="playIconBox small" aria-hidden="true"><svg class="playLogo" viewBox="0 0 64 64" role="img" aria-label="Google Play Store logo"><polygon points="18,7 18,57 36,32" fill="#00d2ff" stroke="#00d2ff" stroke-width="5" stroke-linejoin="round"/><polygon points="18,7 55,32 36,32" fill="#00f076" stroke="#00f076" stroke-width="5" stroke-linejoin="round"/><polygon points="18,57 55,32 36,32" fill="#ff3a44" stroke="#ff3a44" stroke-width="5" stroke-linejoin="round"/><polygon points="41,23 55,32 41,41 36,32" fill="#ffce00" stroke="#ffce00" stroke-width="4" stroke-linejoin="round"/></svg></span>GET IT ON Google Play — Coming Soon</span><br><br>
 <a class="btn" href="/download">⬇ Download Our App</a></section>
 <section class="card contactBox" style="margin-top:18px"><h2>Contact</h2>
 <div id="whatsappContact"><span class="waSoon">WhatsApp number will be added soon.</span></div>
 <p class="mailLine">📧 <a class="contactEmailLink" href="mailto:schoolingedu057@gmail.com"><strong>schoolingedu057@gmail.com</strong></a></p></section>
+<details class="seoBox"><summary>What is Schooling?</summary>
+<p><strong>Schooling</strong> (বাংলায় <strong>স্কুলিং</strong>) — <strong>Schooling Education</strong> (<strong>স্কুলিং এডুকেশন</strong>), also known as <strong>Schooling Edu</strong> (<strong>স্কুলিং এডু</strong>) — is a <strong>Diploma Learning</strong> (<strong>ডিপ্লোমা লার্নিং</strong>) and <strong>Mechanical Engineering Learning</strong> (<strong>মেকানিক্যাল ইঞ্জিনিয়ারিং লার্নিং</strong>) platform that helps Bangladeshi <strong>Diploma Mechanical Engineering</strong> (<strong>ডিপ্লোমা মেকানিক্যাল ইঞ্জিনিয়ারিং</strong>) students learn semester subjects step by step inside the Schooling Android app.</p></details>
+
+
+<details class="seoBox"><summary>Diploma Engineering Courses in Bangladesh</summary>
+<p>Schooling is made for Bangladesh polytechnic students — ডিপ্লোমা ইঞ্জিনিয়ারিং শিক্ষার্থীদের জন্য semester-wise courses (ডিপ্লোমা সেমিস্টার কোর্স) across departments: Mechanical, Electrical, Civil, Computer, Power, Electronics, Architecture, Textile and Automobile. পলিটেকনিক কোর্সের video lessons, notes and suggestions are explained in easy Bangla, chapter by chapter, so every semester subject is simple to understand and ready for the exam.</p><p>For BTEB diploma students of government and private polytechnic institutes, Schooling offers diploma semester courses for Mechanical, Electrical, Civil, Computer, Power, Electronics, Architecture, Textile and Automobile departments — including RAC (Refrigeration and Air Conditioning), Machine Shop, diploma math, physics, chemistry, Bangla and English, with chapter-wise Bangla video lectures, notes, super suggestions and polytechnic exam preparation for Semester 1 to Semester 8.</p><p>Looking for an alternative to Karigori Pathshala (কারিগরি পাঠশালা), Softmax (সফটম্যাক্স) or Papel Educare (পাপেল এডুকেয়ার) for diploma study in Bangladesh? Schooling is an independent diploma learning platform where polytechnic students can compare semester-wise Bangla video lessons, chapter-wise notes, super suggestions and app-based courses before choosing. কারিগরি পাঠশালা, সফটম্যাক্স বা পাপেল এডুকেয়ারের বিকল্প খুঁজলে Schooling-এর ডিপ্লোমা কোর্সগুলো দেখে তুলনা করে নিতে পারো। Schooling is not affiliated with Karigori Pathshala, Softmax or Papel Educare; those names are mentioned only to help students compare their options.</p></details>
+
+
 </main>
 
 <nav id="mobileBar" aria-label="Schooling mobile menu">
@@ -250,8 +312,15 @@ footer{background:#07163a;color:#dbe5ff;text-align:center;padding:30px 16px 96px
   window.addEventListener('appinstalled',function(){hide(true);});
   if(!standalone&&Date.now()-dismissed>7*24*3600*1000){
     setTimeout(function(){bar.classList.add('show');
-      timer=setTimeout(function(){hide(false);},15000);},600);
+      try{if(navigator.vibrate)navigator.vibrate(35);}catch(e){}
+      timer=setTimeout(function(){hide(false);},9000);},2150);
   }
+  // Swipe up (like dismissing an SMS heads-up) to send it away.
+  var startY=null,dy=0;
+  bar.addEventListener('pointerdown',function(e){if(e.target.closest('button'))return;startY=e.clientY;dy=0;bar.classList.add('dragging');});
+  bar.addEventListener('pointermove',function(e){if(startY===null)return;dy=Math.min(0,e.clientY-startY);bar.style.transform='translateY('+dy+'px)';bar.style.opacity=String(Math.max(.25,1+dy/160));});
+  function endDrag(){if(startY===null)return;bar.classList.remove('dragging');bar.style.transform='';bar.style.opacity='';if(dy<-45)hide(true);startY=null;dy=0;}
+  bar.addEventListener('pointerup',endDrag);bar.addEventListener('pointercancel',endDrag);
   document.getElementById('installClose').onclick=function(){hide(true);};
   document.getElementById('installBtn').onclick=function(){hide(true);if(window.__schoolingIOS){window.__showIOSInstall();}else{location.href='/download';}};
   if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});
