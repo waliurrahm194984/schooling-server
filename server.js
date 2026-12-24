@@ -777,9 +777,12 @@ function bindOrMigrateDevice(u,primary,legacy,dname){
   // a later ID change needs admin Device Reset or Gmail OTP. Stable-bound
   // accounts never rebind this way (different stable ID = different phone).
   const normName=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
-  if(presented&&!isStableDeviceId(u.deviceId)&&!u.deviceNameRebindUsed
-     &&dname&&u.deviceName&&normName(dname)===normName(u.deviceName)){
-    u.deviceId=presented;u.deviceNameRebindUsed=true;
+  const coreName=v=>{let s=normName(v).replace(/\s*\(android[^)]*\)\s*$/,'');
+    if(s.includes(' - '))s=s.split(' - ').pop().trim(); return s;};
+  const boundNames=[u.deviceName,u.lastDeviceName].filter(Boolean);
+  if(presented&&!u.deviceNameRebindUsed&&dname&&boundNames.length
+     &&boundNames.some(n=>normName(n)===normName(dname)||(coreName(n)&&coreName(n)===coreName(dname)))){
+    u.deviceId=presented;u.deviceNameRebindUsed=true;if(dname)u.deviceName=dname;
     u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
     return {result:'rebound',tokenDeviceId:presented};
   }
