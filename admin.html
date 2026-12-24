@@ -75,6 +75,9 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 .quickgrid .qorange{background:#f59e0b;color:#111;border-color:#b45309}
 .quickgrid .qgold{background:#fff3cd;color:#6b4e00;border-color:#e6c65c}
 .quickgrid .qdark{background:#12284b;color:#fff;border-color:#12284b}
+.quickgrid .qwebsite{background:linear-gradient(145deg,#12284b,#1d3a66);color:#ffc857;border-color:#c99700;font-weight:900}
+.webgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;margin:12px 0}.webgrid button,.webgrid a{min-height:52px;border-radius:12px;padding:12px 8px;text-align:center;text-decoration:none;font-weight:900;background:#eef3f8;color:#12284b;border:1.5px solid #cbd6de}.webgrid .primary{background:#12284b;color:#ffc857;border-color:#c99700}.webgrid .green{background:#1a7f37;color:#fff;border-color:#145c28}@media(min-width:640px){.webgrid{grid-template-columns:repeat(4,1fr)}}
+.fieldflash{outline:3px solid #ffc857!important;box-shadow:0 0 0 5px rgba(255,200,87,.3)}
 @media(min-width:640px){.quickgrid{grid-template-columns:repeat(6,1fr)}}
 @keyframes cardflash{0%{box-shadow:0 0 0 4px #ffc857}100%{box-shadow:0 1px 5px rgba(0,0,0,.1)}}
 .cardflash{animation:cardflash 1.6s ease-out}
@@ -98,6 +101,8 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Ja khujcho, oi button-e tap koro — soja oi segment-e niye jabe.</p>
 <div class="quickgrid">
 <button type="button" onclick="goAdminSection('summaryCard')">Summary</button>
+<button type="button" class="qwebsite" onclick="loadWebsiteAnalytics();goAdminSection('websiteControlCard')">🌐 Website Control</button>
+<button type="button" onclick="loadWebsiteAnalytics();goAdminSection('websiteViewsCard')">Website Views <span id="websiteNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
 <button type="button" onclick="loadActivity();goAdminSection('updatesCard')">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('noticeCard')">Notice</button>
@@ -121,6 +126,30 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <button class="ghost" onclick="loadSummary()">Refresh Summary</button>
 <div id="summaryBox">Loading...</div>
 </div>
+<div class="card" id="websiteControlCard" style="border:2px solid #c99700"><h2>🌐 Website Control</h2>
+<p class="hint"><b>Ekbar admin password diye login korlei app + website — sob control ekhanei.</b> Alada website password lagbe na. Niche jekono button-e tap koro, soja oi setting-e niye jabe; Save korlei website-e auto-update hobe.</p>
+<div class="webgrid">
+<a class="primary" href="/" target="_blank" rel="noopener">🌐 Open Website</a>
+<a href="https://waliurrahm194984.github.io/schoolingedu/" target="_blank" rel="noopener">Open Free Website</a>
+<button type="button" onclick="loadWebsiteAnalytics();goAdminSection('websiteViewsCard')">👁 Website Views &amp; APK Downloads</button>
+<button type="button" onclick="goAdminSection('coursesCard')">📚 Website Courses Add / Edit</button>
+<button type="button" onclick="goAdminSection('teacherCard')">🎓 Website Teacher Panel Add / Edit</button>
+<button type="button" onclick="goWebsiteField('websiteBannerTitleSetting')">🖼 Banner Title / Subtitle</button>
+<button type="button" onclick="goWebsiteField('websiteServicesTextSetting')">⭐ Our Services Text</button>
+<button type="button" onclick="goWebsiteField('websitePlayStoreTextSetting')">▶ Play Store Coming Soon</button>
+<button type="button" class="green" onclick="goWebsiteField('waSetting')">💬 WhatsApp Number / Link</button>
+<button type="button" onclick="goWebsiteField('emailSetting')">✉ Contact Email</button>
+<button type="button" onclick="goWebsiteField('facebookSetting')">Facebook Link</button>
+<button type="button" onclick="goWebsiteField('youtubeSetting')">YouTube Link</button>
+<button type="button" onclick="goWebsiteField('instagramSetting')">Instagram Link</button>
+</div>
+<p class="hint">Course add/edit/delete, price, Free/Buy/Coming Soon — Courses theke change korlei website-er Running Courses-eo auto-update hoy. Website-er sob lekha/link ek jaygay (Contact Settings) save hoy, tai duplicate/conflict hobe na.</p>
+</div>
+<div class="card" id="websiteViewsCard"><h2>Website Views &amp; APK Downloads</h2>
+<p class="hint">Kotojon website dekhlo, kotojon alada visitor elo, ar kotojon APK download korlo — today (Dhaka date) and total. It refreshes automatically. No personal data is stored.</p>
+<button class="ghost" onclick="loadWebsiteAnalytics()">Refresh Website Views</button>
+<div id="websiteViewsBox">Loading...</div>
+</div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
 <p class="hint">Tap a segment to open its admin view here - courses, content and students filtered for that segment.</p>
 <div class="tabs" id="segmentTabs"><button class="tab active" data-seg="all" onclick="openAdminSegment('all')">All</button><button class="tab" data-seg="1" onclick="openAdminSegment('1')">Semester 1</button><button class="tab" data-seg="2" onclick="openAdminSegment('2')">Semester 2</button><button class="tab" data-seg="3" onclick="openAdminSegment('3')">Semester 3</button><button class="tab" data-seg="4" onclick="openAdminSegment('4')">Semester 4</button><button class="tab" data-seg="5" onclick="openAdminSegment('5')">Semester 5</button><button class="tab" data-seg="6" onclick="openAdminSegment('6')">Semester 6</button><button class="tab" data-seg="7" onclick="openAdminSegment('7')">Semester 7</button><button class="tab" data-seg="8" onclick="openAdminSegment('8')">Semester 8</button><button class="tab" data-seg="english" onclick="openAdminSegment('english')">English</button><button class="tab studentlistbtn" onclick="openStudentList()">Student List</button><button class="tab pendingbtn" onclick="openPendingApprovals()">Pending List <span id="pendingTabCount"></span></button></div>
@@ -139,7 +168,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <h3>Sent Notices</h3><div id="noticeList">Loading...</div></div>
 <div class="card" id="contactCard"><h2>Contact Settings</h2>
 <p class="hint">WhatsApp, email, and global bKash/Nagad numbers. Global payment numbers show on every course and product in the app automatically (a course/product own number, if set, is used instead). Edit anytime - no app update needed.</p>
-<label>WhatsApp Number <input id="waSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
+<label>WhatsApp Number / Link <input id="waSetting" placeholder="01XXXXXXXXX or https://wa.me/8801XXXXXXXXX"></label>
 <label>Contact Email <input id="emailSetting" placeholder="schoolingedu057@gmail.com" inputmode="email"></label>
 <label>bKash Number (all courses/products) <input id="bkashSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
 <label>Nagad Number (all courses/products) <input id="nagadSetting" placeholder="01XXXXXXXXX" inputmode="tel"></label>
@@ -156,9 +185,11 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <label>Play Store Coming Soon Text <textarea id="websitePlayStoreTextSetting" rows="2" maxlength="300" placeholder="Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website."></textarea></label>
 <button class="btn" onclick="saveWaSetting()">Save Contact &amp; Website Settings</button>
 <div id="waSettingMsg" class="hint"></div></div>
-<div class="card" id="teacherCard"><h2>Teacher Panel (Home)</h2>
-<p class="hint">Teacher cards shown on the app Home screen, sliding left-right. Add photo, name, introduction and where the teacher studied.</p>
+<div class="card" id="teacherCard"><h2>Teacher Panel (App + Website)</h2>
+<p class="hint">Teacher cards shown on the app Home screen and website Teacher Panel, auto-sliding left-right. Add/edit/delete here — app and website update automatically. Order: 1 = first.</p>
 <input id="tName" placeholder="Teacher name">
+<input id="tSubject" placeholder="Subject, e.g. English / RAC / Mechanical">
+<input id="tOrder" type="number" min="1" max="999" placeholder="Order number (1 = first, optional)">
 <textarea id="tIntro" rows="2" placeholder="Teacher introduction"></textarea>
 <input id="tStudied" placeholder="Studied at, e.g. University name">
 <label>Teacher photo <input id="tPhoto" type="file" accept="image/*"></label>
@@ -306,13 +337,27 @@ if(tok&&(!lastActive||Date.now()-lastActive>IDLE_MS)){tok='';sessionStorage.remo
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function goAdminSection(id){const e=$(id);if(!e)return;e.scrollIntoView({behavior:'smooth',block:'start'});e.classList.remove('cardflash');void e.offsetWidth;e.classList.add('cardflash');setTimeout(()=>e.classList.remove('cardflash'),1700);}
+function goWebsiteField(id){const e=$(id);if(!e)return;e.scrollIntoView({behavior:'smooth',block:'center'});e.classList.add('fieldflash');setTimeout(()=>{try{e.focus({preventScroll:true})}catch(_){e.focus()}},450);setTimeout(()=>e.classList.remove('fieldflash'),2200);}
 async function api(p,opts={}){const r=await fetch(p,{cache:'no-store',...opts,headers:{'Content-Type':'application/json',
   ...(tok?{Authorization:'Bearer '+tok}:{}),...(opts.headers||{})}});
   const j=await r.json().catch(()=>({})); if(r.status===401&&tok&&p!=='/api/admin/login')logout('Session expired. Please login again.'); if(!r.ok) throw new Error(j.error||r.status); if(tok&&!window.__adminAutoRefresh)touch(); return j;}
 async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
-function show(){loadSummary();loadNotices();loadAppControl();loadSpecialAccounts();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+function show(){loadSummary();loadWebsiteAnalytics();loadNotices();loadAppControl();loadSpecialAccounts();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
+async function loadWebsiteAnalytics(silent){try{const j=await api('/api/admin/website-analytics'),w=j.website||{};
+ const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
+ const nav=$('websiteNavCount');if(nav){nav.textContent=w.todayViews||0;nav.style.display=(w.todayViews>0)?'inline-block':'none';}
+ const src=(name,x)=>`<tr><td>${name}</td><td>${(x||{}).todayViews||0}</td><td>${(x||{}).views||0}</td><td>${(x||{}).todayDownloads||0}</td><td>${(x||{}).downloads||0}</td></tr>`;
+ $('websiteViewsBox').innerHTML=`<div class="updatecountbox">📅 Today (${esc(w.todayDate||'')}): <b>${w.todayViews||0}</b> view(s) · <b>${w.todayUniqueVisitors||0}</b> visitor(s) · <b>${w.todayDownloads||0}</b> APK download(s)</div>
+ <div class="sumgrid">
+ ${box(w.totalViews||0,'Total Website Views')}${box(w.todayViews||0,'Today Views',1)}
+ ${box(w.uniqueVisitors||0,'Unique Visitors')}${box(w.todayUniqueVisitors||0,'Today Visitors',1)}
+ ${box(w.totalDownloads||0,'Total APK Downloads')}${box(w.todayDownloads||0,'Today APK Downloads',1)}</div>
+ <table><tr><th>Source</th><th>Today Views</th><th>Total Views</th><th>Today Downloads</th><th>Total Downloads</th></tr>
+ ${src('Main Website',(w.sources||{}).render)}${src('Free Website',(w.sources||{}).github)}${src('Other / Direct',(w.sources||{}).other)}</table>
+ <p class="hint">Unique visitor = alada phone/browser. Same visitor abar ele total view barbe, kintu unique visitor ekbar-i count hobe.</p>`;
+ }catch(e){if(!silent)$('websiteViewsBox').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
 async function loadSummary(silent){try{const j=await api('/api/admin/summary'),s=j.summary;
  const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
  $('summaryBox').innerHTML=`<div class="sumgrid">
@@ -469,21 +514,21 @@ async function viewProductProof(id){const r=await fetch('/api/admin/product-proo
 async function loadTeachers(){try{const j=await api('/api/admin/teachers');allTeachers=j.teachers||[];
  $('tList').innerHTML=allTeachers.map(t=>`<div style="border-top:1px solid #e3ebf1;padding:10px 0">
   ${t.photo?`<img src="${esc(t.photo)}" style="width:120px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;display:block">`:'<div style="font-size:44px">🎓</div>'}
-  <p><b>${esc(t.name)}</b><br>${esc(t.intro||'')}<br><b>${esc(t.studiedAt||'')}</b></p>
+  <p><b>${esc(t.name)}</b>${t.subject?` — ${esc(t.subject)}`:''}${t.order?` <span class="hint">(Order ${esc(t.order)})</span>`:''}<br>${esc(t.intro||'')}<br><b>${esc(t.studiedAt||'')}</b></p>
   <button class="ghost" onclick="editTeacher('${t.id}')">Edit</button>
   <button class="bad" onclick="if(confirm('Delete this teacher?'))delTeacher('${t.id}')">Delete</button></div>`).join('')||'<p>No teachers yet.</p>';
  }catch(e){$('tErr').textContent=e.message;}}
 function editTeacher(id){const t=allTeachers.find(x=>x.id===id);if(!t)return;editTeacherId=id;
- $('tName').value=t.name||'';$('tIntro').value=t.intro||'';$('tStudied').value=t.studiedAt||'';
+ $('tName').value=t.name||'';$('tSubject').value=t.subject||'';$('tOrder').value=t.order||'';$('tIntro').value=t.intro||'';$('tStudied').value=t.studiedAt||'';
  teacherPhotoData='';$('tErr').textContent='Editing '+t.name+' - change and tap Save Teacher.';
  document.querySelectorAll('#panel .big').forEach(b=>{if(b.textContent==='Add Teacher')b.textContent='Save Teacher';});
  $('teacherCard').scrollIntoView({behavior:'smooth',block:'start'});}
 async function saveTeacher(){try{$('tErr').textContent='';
  const j=await api('/api/admin/teachers',{method:'POST',body:JSON.stringify({id:editTeacherId||undefined,
-  name:$('tName').value.trim(),intro:$('tIntro').value.trim(),studiedAt:$('tStudied').value.trim(),photo:teacherPhotoData})});
- editTeacherId='';teacherPhotoData='';$('tName').value='';$('tIntro').value='';$('tStudied').value='';$('tPhoto').value='';
+  name:$('tName').value.trim(),subject:$('tSubject').value.trim(),order:$('tOrder').value?+$('tOrder').value:undefined,intro:$('tIntro').value.trim(),studiedAt:$('tStudied').value.trim(),photo:teacherPhotoData})});
+ editTeacherId='';teacherPhotoData='';$('tName').value='';$('tSubject').value='';$('tOrder').value='';$('tIntro').value='';$('tStudied').value='';$('tPhoto').value='';
  document.querySelectorAll('#panel .big').forEach(b=>{if(b.textContent==='Save Teacher')b.textContent='Add Teacher';});
- $('tPhotoPreview').style.display='none';$('tErr').textContent='Teacher saved permanently. It will show in the app automatically.';allTeachers=j.teachers||allTeachers;loadTeachers();
+ $('tPhotoPreview').style.display='none';$('tErr').textContent='Teacher saved permanently. It will show in the app and website automatically.';allTeachers=j.teachers||allTeachers;loadTeachers();
  }catch(e){$('tErr').textContent=e.message;}}
 async function delTeacher(id){await api('/api/admin/teachers/delete',{method:'POST',body:JSON.stringify({id})});loadTeachers();}
 async function loadHomeSettings(){try{const j=await api('/api/admin/home');const h=j.home||{};
@@ -1000,7 +1045,7 @@ async function autoRefreshAdmin(){
   const openEmails=[...document.querySelectorAll('.studentcard')].filter(c=>c.querySelector('.studentdetails.open')).map(c=>c.dataset.email);
   const activeId=document.activeElement&&document.activeElement.id;
   try{
-    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true),loadSummary(true)]);
+    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true),loadSummary(true),loadWebsiteAnalytics(true)]);
     if(helpEmail&&$('helpThread').style.display==='block')await openHelpThread(helpEmail,true);
   }catch(e){}
   openEmails.forEach(em=>{const card=document.querySelector('.studentcard[data-email="'+CSS.escape(em)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');}});

@@ -53,6 +53,10 @@ const cleanCategory=v=>['english','semester','general'].includes(String(v||'').t
 const DEPARTMENTS=['Mechanical','Electrical','Computer','Power','Civil','Electronics','Architecture','Textile','Automobile','Other'];
 const cleanDepartment=v=>DEPARTMENTS.find(d=>d.toLowerCase()===String(v||'').trim().toLowerCase())||'';
 const WEBSITE_DEFAULTS={bannerTitle:'Diploma Learning, made easy',bannerSubtitle:'Online courses for diploma students in Bangladesh — clear video lessons, notes, live class updates and teacher support.',servicesText:'Chapter-wise Bangla video lessons, exam-ready notes, live class, super suggestions and teacher help — everything a diploma student needs in one app.',playStoreText:'Schooling app is coming to Google Play Store soon. Until then, download the app directly from this website.'};
+function publicTeachers(){return (Array.isArray(db.teachers)?db.teachers:[])
+ .map((t,i)=>({name:String(t.name||'').trim().slice(0,100),subject:String(t.subject||'').trim().slice(0,120),bio:String(t.intro||t.bio||'').trim().slice(0,600),studiedAt:String(t.studiedAt||'').trim().slice(0,200),photo:(typeof t.photo==='string'&&(/^(data:image\/(jpeg|png|webp);base64,|https:\/\/)/.test(t.photo)))?t.photo:'',order:Number.isFinite(+t.order)?+t.order:i+1,_i:i}))
+ .filter(t=>t.name&&t.name!=='Teacher Name'&&!/placeholder/i.test(t.bio)&&!/placeholder/i.test(t.studiedAt))
+ .sort((a,b)=>a.order-b.order||a._i-b._i).map(({_i,...t})=>t);}
 function websiteSettings(){const s=db.settings||{};return{bannerTitle:s.websiteBannerTitle||WEBSITE_DEFAULTS.bannerTitle,bannerSubtitle:s.websiteBannerSubtitle||WEBSITE_DEFAULTS.bannerSubtitle,servicesText:s.websiteServicesText||WEBSITE_DEFAULTS.servicesText,playStoreText:s.websitePlayStoreText||WEBSITE_DEFAULTS.playStoreText};}
 function normalizeDb(){
 if(!db.users||typeof db.users!=='object'||Array.isArray(db.users)) db.users={};
@@ -73,6 +77,27 @@ if(!Array.isArray(db.messages)) db.messages=[];
 if(!Array.isArray(db.notices)) db.notices=[];
 db.notices.forEach(n=>{if(!Array.isArray(n.readBy))n.readBy=[];if(!Array.isArray(n.deletedBy))n.deletedBy=[];});
 if(!Array.isArray(db.activity)) db.activity=[];
+{ // Website analytics (durable): counts only + hashed visitor ids.
+  // No IP address, name, email or raw user-agent is ever stored.
+  if(!db.analytics||typeof db.analytics!=='object'||Array.isArray(db.analytics))db.analytics={};
+  const an=db.analytics;
+  an.totalViews=Math.max(0,parseInt(an.totalViews)||0);
+  an.totalDownloads=Math.max(0,parseInt(an.totalDownloads)||0);
+  if(!an.visitors||typeof an.visitors!=='object'||Array.isArray(an.visitors))an.visitors={};
+  if(!an.days||typeof an.days!=='object'||Array.isArray(an.days))an.days={};
+  if(!an.sources||typeof an.sources!=='object'||Array.isArray(an.sources))an.sources={};
+  ['render','github','other'].forEach(k=>{if(!an.sources[k]||typeof an.sources[k]!=='object')an.sources[k]={views:0,downloads:0};
+    an.sources[k].views=Math.max(0,parseInt(an.sources[k].views)||0);
+    an.sources[k].downloads=Math.max(0,parseInt(an.sources[k].downloads)||0);});
+  Object.keys(an.days).forEach(k=>{const d=an.days[k];
+    if(!d||typeof d!=='object'||!/^\d{4}-\d{2}-\d{2}$/.test(k)){delete an.days[k];return;}
+    d.views=Math.max(0,parseInt(d.views)||0);d.downloads=Math.max(0,parseInt(d.downloads)||0);
+    if(!d.visitors||typeof d.visitors!=='object'||Array.isArray(d.visitors))d.visitors={};
+    if(!d.sources||typeof d.sources!=='object'||Array.isArray(d.sources))d.sources={};
+    ['render','github','other'].forEach(src=>{if(!d.sources[src]||typeof d.sources[src]!=='object')d.sources[src]={views:0,downloads:0};
+      d.sources[src].views=Math.max(0,parseInt(d.sources[src].views)||0);
+      d.sources[src].downloads=Math.max(0,parseInt(d.sources[src].downloads)||0);});});
+}
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:'',facebookUrl:'',youtubeUrl:'',instagramUrl:'',websiteBannerTitle:'',websiteBannerSubtitle:'',websiteServicesText:'',websitePlayStoreText:''};
 if(db.settings.bkashNumber==null)db.settings.bkashNumber='';if(db.settings.nagadNumber==null)db.settings.nagadNumber='';
 if(!db.settings.contactEmail) db.settings.contactEmail='schoolingedu057@gmail.com';
@@ -466,6 +491,59 @@ function rateOk(req,bucket,limit,windowMs,extra){
   if(rateBuckets.size>5000){ for(const [k,v] of rateBuckets) if(!v.length||now-v[v.length-1]>3600e3) rateBuckets.delete(k); }
   return true;
 }
+// ---- website analytics helpers ----
+const dhakaDateKey=(d=new Date())=>{try{return new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}catch(e){return d.toISOString().slice(0,10);}};
+const analyticsBot=req=>/bot|crawler|spider|slurp|headless|lighthouse|pingdom|uptimerobot|facebookexternalhit|whatsapp|telegrambot|preview/i.test(String((req.headers&&req.headers['user-agent'])||''));
+function analyticsSource(req,claimed){
+  const origin=String((req.headers&&req.headers.origin)||'');
+  const ref=String((req.headers&&req.headers.referer)||'');
+  if(origin.includes('github.io')||ref.includes('github.io')||claimed==='github')return 'github';
+  if(origin.includes('onrender.com')||ref.includes('onrender.com')||claimed==='render')return 'render';
+  return 'other';
+}
+function analyticsVisitorHash(req,visitorId){
+  const id=/^[A-Za-z0-9-]{8,80}$/.test(String(visitorId||''))?String(visitorId):'';
+  const raw=id?('anon:'+id):('net:'+clientIp(req)+'|'+String((req.headers&&req.headers['user-agent'])||'').slice(0,200));
+  return crypto.createHash('sha256').update('schooling-analytics-v1:'+raw).digest('hex').slice(0,32);
+}
+function analyticsDay(key){
+  const an=db.analytics;
+  if(!an.days[key])an.days[key]={views:0,downloads:0,visitors:{},sources:{render:{views:0,downloads:0},github:{views:0,downloads:0},other:{views:0,downloads:0}}};
+  return an.days[key];
+}
+function recordWebsiteView(req,visitorId,claimedSource){
+  if(analyticsBot(req))return false;
+  if(!rateOk(req,'websiteview',60,60000))return false;
+  const an=db.analytics,now=Date.now(),key=dhakaDateKey(),day=analyticsDay(key);
+  const hash=analyticsVisitorHash(req,visitorId),src=analyticsSource(req,claimedSource);
+  let v=an.visitors[hash];
+  if(!v){v={firstAt:new Date(now).toISOString(),lastAt:null,lastViewAt:0,views:0};an.visitors[hash]=v;}
+  day.visitors[hash]=1;
+  // One counted view per visitor per 5 minutes (client also pings once/session),
+  // so refresh spam cannot inflate the count. Unique visitor still recorded.
+  if(now-(v.lastViewAt||0)<5*60000){v.lastAt=new Date(now).toISOString();save();return false;}
+  v.lastViewAt=now;v.lastAt=new Date(now).toISOString();v.views=(v.views||0)+1;
+  an.totalViews++;day.views++;an.sources[src].views++;day.sources[src].views++;
+  save();return true;
+}
+function recordApkDownload(req){
+  if(analyticsBot(req))return false;
+  if(!rateOk(req,'apkdownload',30,3600e3))return false;
+  const an=db.analytics,key=dhakaDateKey(),day=analyticsDay(key),src=analyticsSource(req,'');
+  an.totalDownloads++;day.downloads++;an.sources[src].downloads++;day.sources[src].downloads++;
+  save();return true;
+}
+function websiteAnalyticsSummary(){
+  const an=db.analytics||{totalViews:0,totalDownloads:0,visitors:{},days:{},sources:{}};
+  const todayDate=dhakaDateKey(),day=(an.days||{})[todayDate]||{views:0,downloads:0,visitors:{},sources:{}};
+  const src=k=>{const t=(an.sources||{})[k]||{},d=(day.sources||{})[k]||{};
+    return {views:t.views||0,todayViews:d.views||0,downloads:t.downloads||0,todayDownloads:d.downloads||0};};
+  return {totalViews:an.totalViews||0,todayViews:day.views||0,
+    uniqueVisitors:Object.keys(an.visitors||{}).length,
+    todayUniqueVisitors:Object.keys(day.visitors||{}).length,
+    totalDownloads:an.totalDownloads||0,todayDownloads:day.downloads||0,
+    todayDate,sources:{render:src('render'),github:src('github'),other:src('other')}};
+}
 function parseRange(range,size){
   if(!range||!/^bytes=/.test(range)) return null;
   const spec=range.slice(6).trim();
@@ -621,7 +699,7 @@ const server = http.createServer(async (req,res)=>{
   // delay to student JSON API only - never to admin or file/video streaming.
   const ac=db.appControl||{};
   const isFilePath=/(-file\/|\/voice\/|lesson-note|suggestion-file|admin\/proof|product-proof)/.test(p);
-  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&p!=='/api/course-cover'&&p!=='/api/public-courses'&&!p.startsWith('/api/admin/')){
+  if(p.startsWith('/api/')&&p!=='/api/health'&&p!=='/api/app-status'&&p!=='/api/course-cover'&&p!=='/api/public-courses'&&p!=='/api/website-view'&&!p.startsWith('/api/admin/')){
     if(ac.maintenance) return send(res,503,{error:ac.maintenanceMessage||'Schooling is under maintenance. Please try again later.',maintenance:true});
     if(ac.slowMode&&!isFilePath) await new Promise(r=>setTimeout(r,Math.min(5000,Math.max(500,parseInt(ac.slowDelayMs)||2000))));
   }
@@ -637,18 +715,25 @@ const server = http.createServer(async (req,res)=>{
     if (p==='/robots.txt') { res.writeHead(200,{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end('User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/\nSitemap: https://schooling-lw92.onrender.com/sitemap.xml\n'); }
     if (p==='/sitemap.xml') { res.writeHead(200,{'Content-Type':'application/xml; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>https://schooling-lw92.onrender.com/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url></urlset>'); }
     if (p==='/logo.png'||p==='/favicon.ico') { const f=path.join(__dirname,'logo.png'); res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=604800',...secHeaders(req)}); return res.end(fs.readFileSync(f)); }
-    if (p==='/manifest.webmanifest') { res.writeHead(200,{'Content-Type':'application/manifest+json; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end(JSON.stringify({name:'Schooling | স্কুলিং',short_name:'Schooling',description:'Schooling Edu — diploma courses in Bangladesh',start_url:'/',display:'standalone',background_color:'#07163a',theme_color:'#07163a',icons:[{src:'/logo.png',sizes:'512x512',type:'image/png',purpose:'any'}]})); }
+    if (/^\/icon-(180|192|512)\.png$/.test(p)) { const f=path.join(__dirname,p.slice(1)); if(fs.existsSync(f)){res.writeHead(200,{'Content-Type':'image/png','Cache-Control':'public, max-age=604800',...secHeaders(req)}); return res.end(fs.readFileSync(f));} }
+    if (p==='/manifest.webmanifest') { res.writeHead(200,{'Content-Type':'application/manifest+json; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end(JSON.stringify({name:'Schooling | স্কুলিং',short_name:'Schooling',description:'Schooling Edu — diploma courses in Bangladesh',start_url:'/',display:'standalone',background_color:'#07163a',theme_color:'#07163a',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'}]})); }
     if (p==='/sw.js') { res.writeHead(200,{'Content-Type':'application/javascript; charset=utf-8','Cache-Control':'no-cache',...secHeaders(req)}); return res.end("self.addEventListener('fetch',function(e){});"); }
     if (p==='/download'||p==='/download/Schooling.apk') {
       const apkUrl=String(process.env.APK_DOWNLOAD_URL||'').trim();
-      if(/^https:\/\//.test(apkUrl)){ res.writeHead(302,{Location:apkUrl,'Cache-Control':'no-store',...secHeaders(req)}); return res.end(); }
+      if(/^https:\/\//.test(apkUrl)){ recordApkDownload(req); res.writeHead(302,{Location:apkUrl,'Cache-Control':'no-store',...secHeaders(req)}); return res.end(); }
       const apkFile=path.join(__dirname,'Schooling.apk');
-      if(fs.existsSync(apkFile)){ const st=fs.statSync(apkFile); res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':st.size,'Content-Disposition':'attachment; filename="Schooling.apk"','Cache-Control':'no-store',...secHeaders(req)}); return fs.createReadStream(apkFile).pipe(res); }
+      if(fs.existsSync(apkFile)){ recordApkDownload(req); const st=fs.statSync(apkFile); res.writeHead(200,{'Content-Type':'application/vnd.android.package-archive','Content-Length':st.size,'Content-Disposition':'attachment; filename="Schooling.apk"','Cache-Control':'no-store',...secHeaders(req)}); return fs.createReadStream(apkFile).pipe(res); }
       res.writeHead(503,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',...secHeaders(req)});
       return res.end('<h2>Schooling app download is being prepared.</h2><p>Please email <a href="mailto:schoolingedu057@gmail.com">schoolingedu057@gmail.com</a> to get the app.</p>'); }
     if (p==='/api/public-courses' && req.method==='GET') {
       // Public website course list: admin adds/edits a course -> website updates automatically. No payment numbers here.
-      return send(res,200,{courses:activeCourses().map(c=>{const o=pubCourse(c,null);delete o.bkash;delete o.nagad;delete o.enrollment;return o;}),social:{facebookUrl:db.settings.facebookUrl||'',youtubeUrl:db.settings.youtubeUrl||'',instagramUrl:db.settings.instagramUrl||''},contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com',whatsappNumber:db.settings.whatsappNumber||'',website:websiteSettings()}); }
+      return send(res,200,{courses:activeCourses().map(c=>{const o=pubCourse(c,null);delete o.bkash;delete o.nagad;delete o.enrollment;return o;}),social:{facebookUrl:db.settings.facebookUrl||'',youtubeUrl:db.settings.youtubeUrl||'',instagramUrl:db.settings.instagramUrl||''},contactEmail:db.settings.contactEmail||'schoolingedu057@gmail.com',whatsappNumber:db.settings.whatsappNumber||'',website:websiteSettings(),teachers:publicTeachers()}); }
+    if (p==='/api/website-view' && req.method==='POST') {
+      const origin=String(req.headers.origin||'');
+      if(origin&&!ALLOWED_ORIGINS.has(origin)) return send(res,403,{error:'Origin not allowed.'});
+      const b=await body(req,4096);
+      const counted=recordWebsiteView(req,b.visitorId,String(b.source||'').slice(0,20));
+      return send(res,200,{ok:true,counted}); }
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
       'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Robots-Tag':'noindex, nofollow','Cross-Origin-Opener-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
@@ -1079,8 +1164,10 @@ const server = http.createServer(async (req,res)=>{
           activeProducts:(db.products||[]).filter(x=>!x.deletedAt).length,
           productOrders:orders.length,
           courseTaka,productTaka,totalTaka:courseTaka+productTaka,
-          pendingTaka:courseRows.reduce((a,c)=>a+c.pendingTaka,0),takaResetAt:db.takaResetAt||null,
+          pendingTaka:courseRows.reduce((a,c)=>a+c.pendingTaka,0),takaResetAt:db.takaResetAt||null,website:websiteAnalyticsSummary(),
           courses:courseRows}});}
+      if (p==='/api/admin/website-analytics' && req.method==='GET')
+        return send(res,200,{website:websiteAnalyticsSummary()});
       if (p==='/api/admin/taka-reset' && req.method==='POST'){
         const b=await body(req);
         if(!b||b.confirm!==true) return send(res,400,{error:'Please confirm Taka Hisab reset.'});
@@ -1128,9 +1215,17 @@ const server = http.createServer(async (req,res)=>{
         return send(res,200,{settings:db.settings});
       if (p==='/api/admin/settings' && req.method==='POST'){
         const b=await body(req);
-        let num=String(b.whatsappNumber===undefined?(db.settings.whatsappNumber||''):b.whatsappNumber).replace(/[^0-9]/g,'');
+        let waRaw=String(b.whatsappNumber===undefined?(db.settings.whatsappNumber||''):b.whatsappNumber).trim(),num='';
+        if(/^(https?:\/\/|www\.|wa\.me\/|api\.whatsapp\.com\/|whatsapp\.com\/)/i.test(waRaw)){
+          let u;try{u=new URL(/^https?:\/\//i.test(waRaw)?waRaw:'https://'+waRaw);}catch(e){return send(res,400,{error:'Enter a valid WhatsApp number or wa.me link.'});}
+          const host=u.hostname.toLowerCase().replace(/^www\./,'');
+          if(host==='wa.me') num=u.pathname.replace(/[^0-9]/g,'');
+          else if(host==='api.whatsapp.com'||host==='whatsapp.com') num=String(u.searchParams.get('phone')||'').replace(/[^0-9]/g,'');
+          else return send(res,400,{error:'Enter a valid WhatsApp number or wa.me link.'});
+          if(!num) return send(res,400,{error:'This WhatsApp link has no phone number. Enter the number or a wa.me/8801XXXXXXXXX link.'});
+        } else num=waRaw.replace(/[^0-9]/g,'');
         if(num.startsWith('880')) num='0'+num.slice(3);
-        if(num && !/^01[3-9]\d{8}$/.test(num)) return send(res,400,{error:'Enter a valid mobile number (01XXXXXXXXX).'});
+        if(num && !/^01[3-9]\d{8}$/.test(num)) return send(res,400,{error:'Enter a valid WhatsApp number (01XXXXXXXXX) or wa.me link.'});
         const email=String(b.contactEmail==null?(db.settings.contactEmail||'') : b.contactEmail).trim().toLowerCase();
         if(email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(res,400,{error:'Enter a valid email address.'});
         const cleanPay=v=>{let n=String(v||'').replace(/[^0-9]/g,'');if(n.startsWith('880'))n='0'+n.slice(3);return n;};
@@ -1487,7 +1582,7 @@ const server = http.createServer(async (req,res)=>{
         const photo=typeof b.photo==='string'?b.photo:'';
         if(photo&&!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)) return send(res,400,{error:'Please upload a valid teacher photo.'});
         if(photo.length>1500000) return send(res,400,{error:'Teacher photo is too large.'});
-        const data={name,intro:String(b.intro||'').slice(0,600),studiedAt:String(b.studiedAt||'').slice(0,200)};
+        const data={name,subject:String(b.subject||'').trim().slice(0,120),intro:String(b.intro||'').slice(0,600),studiedAt:String(b.studiedAt||'').slice(0,200),order:Number.isFinite(+b.order)&&+b.order>0?Math.min(999,+b.order):undefined};
         if(b.id){const t=db.teachers.find(x=>x.id===b.id); if(!t) return send(res,404,{error:'Teacher not found.'});
           Object.assign(t,data); if(photo)t.photo=photo;}
         else db.teachers.push({id:'t'+crypto.randomBytes(5).toString('hex'),...data,photo:photo||''});
