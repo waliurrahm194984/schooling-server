@@ -97,6 +97,30 @@ if(!Array.isArray(db.activity)) db.activity=[];
     ['render','github','other'].forEach(src=>{if(!d.sources[src]||typeof d.sources[src]!=='object')d.sources[src]={views:0,downloads:0};
       d.sources[src].views=Math.max(0,parseInt(d.sources[src].views)||0);
       d.sources[src].downloads=Math.max(0,parseInt(d.sources[src].downloads)||0);});});
+  an.resetAt=(typeof an.resetAt==='string'&&an.resetAt)?an.resetAt:null;
+  // Seen baseline for the admin Website Views badge: how many of today's
+  // (Dhaka) views the admin has already opened/seen. Badge = today - seen,
+  // so after opening, only NEW views show. Durable across devices/deploys.
+  if(!an.seen||typeof an.seen!=='object'||Array.isArray(an.seen))an.seen={date:null,views:0};
+  an.seen.date=/^\d{4}-\d{2}-\d{2}$/.test(String(an.seen.date||''))?an.seen.date:null;
+  an.seen.views=Math.max(0,parseInt(an.seen.views)||0);
+  // Migrate pre-history totals into today's (Dhaka) daily row so the
+  // daily/weekly/monthly chart starts from the real existing numbers
+  // (e.g. today's views/visitors/downloads) instead of from zero.
+  // Idempotent: once day rows add up to the totals this does nothing.
+  { let todayKey; try{todayKey=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}catch(e){todayKey=new Date().toISOString().slice(0,10);}
+    let sumViews=0,sumDownloads=0; const seenVisitors=new Set();
+    Object.values(an.days).forEach(d=>{sumViews+=d.views;sumDownloads+=d.downloads;
+      Object.keys(d.visitors).forEach(h=>seenVisitors.add(h));});
+    const missingVisitors=Object.keys(an.visitors).filter(h=>!seenVisitors.has(h));
+    if(an.totalViews>sumViews||an.totalDownloads>sumDownloads||missingVisitors.length){
+      if(!an.days[todayKey])an.days[todayKey]={views:0,downloads:0,visitors:{},
+        sources:{render:{views:0,downloads:0},github:{views:0,downloads:0},other:{views:0,downloads:0}}};
+      const td=an.days[todayKey];
+      if(an.totalViews>sumViews)td.views+=an.totalViews-sumViews;
+      if(an.totalDownloads>sumDownloads)td.downloads+=an.totalDownloads-sumDownloads;
+      missingVisitors.forEach(h=>{td.visitors[h]=1;});
+    } }
 }
 if(!db.settings) db.settings={whatsappNumber:'',contactEmail:'schoolingedu057@gmail.com',bkashNumber:'',nagadNumber:'',facebookUrl:'',youtubeUrl:'',instagramUrl:'',websiteBannerTitle:'',websiteBannerSubtitle:'',websiteServicesText:'',websitePlayStoreText:''};
 if(db.settings.bkashNumber==null)db.settings.bkashNumber='';if(db.settings.nagadNumber==null)db.settings.nagadNumber='';
@@ -535,14 +559,47 @@ function recordApkDownload(req){
 }
 function websiteAnalyticsSummary(){
   const an=db.analytics||{totalViews:0,totalDownloads:0,visitors:{},days:{},sources:{}};
-  const todayDate=dhakaDateKey(),day=(an.days||{})[todayDate]||{views:0,downloads:0,visitors:{},sources:{}};
+  const days=an.days||{};
+  const todayDate=dhakaDateKey(),day=days[todayDate]||{views:0,downloads:0,visitors:{},sources:{}};
   const src=k=>{const t=(an.sources||{})[k]||{},d=(day.sources||{})[k]||{};
     return {views:t.views||0,todayViews:d.views||0,downloads:t.downloads||0,todayDownloads:d.downloads||0};};
+  // Daily history by Dhaka date (durable in db.analytics.days). A new
+  // Dhaka day automatically starts a new row; old days stay for the
+  // weekly/monthly chart. Visitors per period = union of hashed ids.
+  const parseKey=k=>{const p=String(k).split('-').map(Number);return Date.UTC(p[0],p[1]-1,p[2]);};
+  const keyOf=t=>new Date(t).toISOString().slice(0,10);
+  const DAY=86400000,todayT=parseKey(todayDate);
+  const dayRow=k=>{const d=days[k]||{};
+    return {date:k,views:d.views||0,visitors:Object.keys(d.visitors||{}).length,downloads:d.downloads||0};};
+  const rangeAgg=(fromT,toT)=>{let views=0,downloads=0;const vs=new Set();
+    for(let t=fromT;t<=toT;t+=DAY){const d=days[keyOf(t)];if(!d)continue;
+      views+=d.views||0;downloads+=d.downloads||0;
+      Object.keys(d.visitors||{}).forEach(h=>vs.add(h));}
+    return {views,visitors:vs.size,downloads};};
+  const daily=[];for(let i=29;i>=0;i--)daily.push(dayRow(keyOf(todayT-i*DAY)));
+  const dow=(new Date(todayT).getUTCDay()+6)%7; // Monday = 0
+  const thisMonday=todayT-dow*DAY,weekly=[];
+  for(let i=7;i>=0;i--){const from=thisMonday-i*7*DAY,to=Math.min(from+6*DAY,todayT);
+    weekly.push({weekStart:keyOf(from),weekEnd:keyOf(from+6*DAY),...rangeAgg(from,to)});}
+  const monthly=[],tp=todayDate.split('-').map(Number);
+  for(let i=11;i>=0;i--){const from=Date.UTC(tp[0],tp[1]-1-i,1);
+    const to=Math.min(Date.UTC(tp[0],tp[1]-i,0),todayT);
+    monthly.push({month:keyOf(from).slice(0,7),...rangeAgg(from,to)});}
+  const monthStart=Date.UTC(tp[0],tp[1]-1,1);
+  const seenTodayViews=(an.seen&&an.seen.date===todayDate)
+    ?Math.min(day.views||0,Math.max(0,parseInt(an.seen.views)||0)):0;
   return {totalViews:an.totalViews||0,todayViews:day.views||0,
+    seenTodayViews,unseenTodayViews:Math.max(0,(day.views||0)-seenTodayViews),
     uniqueVisitors:Object.keys(an.visitors||{}).length,
     todayUniqueVisitors:Object.keys(day.visitors||{}).length,
     totalDownloads:an.totalDownloads||0,todayDownloads:day.downloads||0,
-    todayDate,sources:{render:src('render'),github:src('github'),other:src('other')}};
+    todayDate,resetAt:an.resetAt||null,
+    sources:{render:src('render'),github:src('github'),other:src('other')},
+    periods:{today:rangeAgg(todayT,todayT),
+      last7Days:rangeAgg(todayT-6*DAY,todayT),
+      last30Days:rangeAgg(todayT-29*DAY,todayT),
+      thisMonth:rangeAgg(monthStart,todayT)},
+    daily,weekly,monthly};
 }
 function parseRange(range,size){
   if(!range||!/^bytes=/.test(range)) return null;
@@ -1169,6 +1226,37 @@ const server = http.createServer(async (req,res)=>{
           courses:courseRows}});}
       if (p==='/api/admin/website-analytics' && req.method==='GET')
         return send(res,200,{website:websiteAnalyticsSummary()});
+      if (p==='/api/admin/website-analytics/seen' && req.method==='POST'){
+        const b=await body(req).catch(()=>({}));
+        // Admin opened Website Views: mark the views he actually saw as
+        // seen. The client sends the today-count from the snapshot it
+        // displayed, so a view arriving after that snapshot stays unseen
+        // and the badge then shows only that new count. No/invalid count
+        // = mark everything up to now as seen. Never moves backwards.
+        const todayDate=dhakaDateKey();
+        const todayViews=(db.analytics.days[todayDate]||{}).views||0;
+        let seenViews=todayViews;
+        if(b&&b.date===todayDate&&Number.isFinite(parseInt(b.views)))
+          seenViews=Math.min(todayViews,Math.max(0,parseInt(b.views)));
+        const prev=(db.analytics.seen&&db.analytics.seen.date===todayDate)
+          ?Math.max(0,parseInt(db.analytics.seen.views)||0):0;
+        db.analytics.seen={date:todayDate,views:Math.max(prev,seenViews)};
+        try{ await flushSave(); }
+        catch(e){ return send(res,500,{error:'Seen mark could not be saved permanently. Please try again.'}); }
+        return send(res,200,{ok:true,website:websiteAnalyticsSummary()}); }
+      if (p==='/api/admin/website-analytics/reset' && req.method==='POST'){
+        const b=await body(req);
+        if(!b||b.confirm!==true) return send(res,400,{error:'Please confirm Website Views reset.'});
+        // New start: views/visitors/downloads + daily history back to 0.
+        // Students, courses and orders are NOT touched.
+        db.analytics={totalViews:0,totalDownloads:0,visitors:{},days:{},
+          sources:{render:{views:0,downloads:0},github:{views:0,downloads:0},other:{views:0,downloads:0}},
+          seen:{date:null,views:0},
+          resetAt:new Date().toISOString()};
+        logActivity('website-analytics-reset','admin','Website Views / visitors / APK downloads reset to 0. Counting started again; students and courses were NOT deleted.');
+        try{ await flushSave(); }
+        catch(e){ return send(res,500,{error:'Reset could not be saved permanently. Please try again.'}); }
+        return send(res,200,{ok:true,resetAt:db.analytics.resetAt,website:websiteAnalyticsSummary()}); }
       if (p==='/api/admin/taka-reset' && req.method==='POST'){
         const b=await body(req);
         if(!b||b.confirm!==true) return send(res,400,{error:'Please confirm Taka Hisab reset.'});

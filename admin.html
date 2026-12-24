@@ -61,6 +61,12 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 .sumbox{background:#12284b;color:#fff;border-radius:14px;padding:14px;text-align:center}
 .sumbox b{display:block;font-size:28px;color:#ffc857}.sumbox span{font-size:13px;font-weight:700}
 .sumbox.light{background:#eef3f8;color:#12284b}.sumbox.light b{color:#12284b}
+.watabs{display:flex;gap:8px;margin:14px 0 8px;flex-wrap:wrap}.watabs button{flex:1;min-width:90px;padding:10px;border-radius:12px;border:2px solid #12284b;background:#eef3f8;color:#12284b;font-weight:900;cursor:pointer}.watabs button.active{background:#12284b;color:#ffc857}
+.walegend{font-size:13px;font-weight:700;margin:6px 0}.walegend i{display:inline-block;width:12px;height:12px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+.warow{display:grid;grid-template-columns:86px 1fr;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid #e5ebf2;font-size:13px}
+.warow .walabel{font-weight:800;color:#12284b;white-space:nowrap}
+.wabars{display:grid;gap:3px}.wabar{display:flex;align-items:center;gap:6px}.wabar .watrack{flex:1;background:#eef3f8;border-radius:99px;height:12px;overflow:hidden}.wabar .wafill{height:100%;border-radius:99px;min-width:0}.wabar b{min-width:34px;text-align:right;color:#12284b}
+.watablewrap{overflow:auto;max-height:340px;margin-top:10px;border:1px solid #e5ebf2;border-radius:12px}.watablewrap table{min-width:420px}
 .quicknav{display:flex;flex-wrap:wrap;gap:8px}#segmentTabs{gap:5px}#segmentTabs .tab{padding:6px 9px;font-size:12.5px}.segcourse{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;margin:7px 0;border-radius:12px}.segbox{border:1.5px solid #d7e3ec;border-radius:14px;padding:14px;margin:14px 0;background:#fbfdff}
 .accesstoggle{display:flex;gap:8px;margin:8px 0}.accesstoggle button{flex:1;background:#e8eef2;color:#0b3d5c;padding:12px}.accesstoggle button.active{background:#0b3d5c;color:#fff}.accesstoggle button.freebtn.active{background:#1a7f37}.comingbadge{background:#fff3cd;color:#8a6d00;border:1px solid #e6c65c;border-radius:99px;padding:2px 10px;font-weight:900}.accesstoggle .comingbtn.active{background:#b8860b!important;color:#fff!important}.freebadge{background:#d3f2dd;color:#14532d;border-radius:99px;padding:2px 10px;font-weight:800}
 .studentcard{border:1.5px solid #d7e3ec;border-radius:14px;padding:12px;margin:10px 0;background:#fbfdff}.studenthead{display:block;width:100%;text-align:left;background:#eef3f8;color:#12284b;padding:13px;border-radius:12px}.studentdetails{display:none;padding:12px 4px 4px}.studentdetails.open{display:block}.detailgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}.detailgrid b{display:block;word-break:break-word}
@@ -102,7 +108,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="quickgrid">
 <button type="button" onclick="goAdminSection('summaryCard')">Summary</button>
 <button type="button" class="qwebsite" onclick="loadWebsiteAnalytics();goAdminSection('websiteControlCard')">🌐 Web Admin</button>
-<button type="button" onclick="loadWebsiteAnalytics();goAdminSection('websiteViewsCard')">Website Views <span id="websiteNavCount" class="countbadge" style="display:none"></span></button>
+<button type="button" onclick="openWebsiteViews()">Website Views <span id="websiteNavCount" class="countbadge" style="display:none" title="New views since you last opened Website Views"></span></button>
 <button type="button" onclick="goAdminSection('segmentCard')">Semester / English</button>
 <button type="button" onclick="loadActivity();goAdminSection('updatesCard')">Updates <span id="updatesNavCount" class="countbadge" style="display:none"></span></button>
 <button type="button" onclick="goAdminSection('noticeCard')">Notice</button>
@@ -131,7 +137,7 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <div class="webgrid">
 <a class="primary" href="/" target="_blank" rel="noopener">🌐 Open Website</a>
 <a href="https://waliurrahm194984.github.io/schoolingedu/" target="_blank" rel="noopener">Open Free Website</a>
-<button type="button" onclick="loadWebsiteAnalytics();goAdminSection('websiteViewsCard')">👁 Website Views &amp; APK Downloads</button>
+<button type="button" onclick="openWebsiteViews()">👁 Website Views &amp; APK Downloads</button>
 <button type="button" onclick="goAdminSection('coursesCard')">📚 Website Courses Add / Edit</button>
 <button type="button" onclick="goAdminSection('teacherCard')">🎓 Website Teacher Panel Add / Edit</button>
 <button type="button" onclick="goWebsiteField('websiteBannerTitleSetting')">🖼 Banner Title / Subtitle</button>
@@ -162,8 +168,10 @@ textarea{width:100%;padding:12px;margin:6px 0;border:1.5px solid #cbd6de;border-
 <p class="hint">Course add/edit/delete, price, Free/Buy/Coming Soon — Courses theke change korlei website-er Running Courses-eo auto-update hoy. Website-er sob lekha/link ek jaygay (Contact Settings) save hoy, tai duplicate/conflict hobe na.</p>
 </div>
 <div class="card" id="websiteViewsCard"><h2>Website Views &amp; APK Downloads</h2>
-<p class="hint">Kotojon website dekhlo, kotojon alada visitor elo, ar kotojon APK download korlo — today (Dhaka date) and total. It refreshes automatically. No personal data is stored.</p>
-<button class="ghost" onclick="loadWebsiteAnalytics()">Refresh Website Views</button>
+<p class="hint">Kotojon website dekhlo, kotojon alada visitor elo, ar kotojon APK download korlo — protidin-er hisab (Dhaka date) chart-e thake, notun din ele auto notun row shuru hoy. Daily / Weekly / Monthly chart dekha jay. It refreshes automatically. No personal data is stored.</p>
+<button class="ghost" onclick="loadWebsiteAnalytics(false,true)">🔄 Refresh Website Views</button>
+<button class="bad" onclick="resetWebsiteAnalytics()">🗑 Reset / New Start (0 theke)</button>
+<div id="websiteResetMsg" class="hint"></div>
 <div id="websiteViewsBox">Loading...</div>
 </div>
 <div class="card" id="segmentCard"><h2>Semester / English</h2>
@@ -348,18 +356,71 @@ async function login(){try{const j=await api('/api/admin/login',{method:'POST',
   body:JSON.stringify({password:$('pw').value})});
   tok=j.token;sessionStorage.setItem('adminTok',tok);$('pw').value='';touch();show();}catch(e){$('err').textContent=e.message;}}
 function show(){loadSummary();loadWebsiteAnalytics();loadNotices();loadAppControl();loadSpecialAccounts();loadWaSetting();loadActivity();loadTeachers();loadHomeSettings();$('loginCard').style.display='none';$('panel').style.display='block';loadCourses();loadUsers();loadVideos();loadLessons();loadSuggestions();loadCodes();loadHelp();loadProducts();}
-async function loadWebsiteAnalytics(silent){try{const j=await api('/api/admin/website-analytics'),w=j.website||{};
+function waChartHtml(w){
+ const mode=window.__waMode||'daily';
+ const rows=mode==='weekly'?(w.weekly||[]).map(x=>({label:x.weekStart.slice(5)+'→'+x.weekEnd.slice(5),...x}))
+   :mode==='monthly'?(w.monthly||[]).map(x=>({label:x.month,...x}))
+   :(w.daily||[]).slice(-14).map(x=>({label:x.date.slice(5),...x}));
+ const max=Math.max(1,...rows.map(x=>Math.max(x.views||0,x.visitors||0,x.downloads||0)));
+ const bar=(n,color)=>`<div class="wabar"><div class="watrack"><div class="wafill" style="width:${Math.round((n||0)*100/max)}%;background:${color}"></div></div><b>${n||0}</b></div>`;
+ const tab=(m,l)=>`<button type="button" class="${mode===m?'active':''}" onclick="window.__waMode='${m}';loadWebsiteAnalytics(false,true)">${l}</button>`;
+ const title=mode==='weekly'?'Weekly Chart (last 8 weeks)':mode==='monthly'?'Monthly Chart (last 12 months)':'Daily Chart (last 14 days)';
+ return `<h3>📊 ${title}</h3>
+ <div class="watabs">${tab('daily','📅 Daily')}${tab('weekly','🗓 Weekly')}${tab('monthly','📆 Monthly')}</div>
+ <div class="walegend"><i style="background:#12284b"></i>Views<i style="background:#1a7f37"></i>Visitors<i style="background:#f59e0b"></i>APK Downloads</div>
+ ${rows.map(x=>`<div class="warow"><div class="walabel">${esc(x.label)}</div><div class="wabars">${bar(x.views,'#12284b')}${bar(x.visitors,'#1a7f37')}${bar(x.downloads,'#f59e0b')}</div></div>`).join('')}`;
+}
+async function resetWebsiteAnalytics(){
+ if(!confirm('Reset / New Start Website Views?\n\nTotal views, visitors, APK downloads ar daily/weekly/monthly chart — sob 0 hoye jabe, counting notun kore shuru hobe.\n\nStudents, courses ar orders delete hobe NA.'))return;
+ if(!confirm('Sure to? Purano view/download hisab ar ferot asbe na.'))return;
+ try{const j=await api('/api/admin/website-analytics/reset',{method:'POST',body:JSON.stringify({confirm:true})});
+   await loadWebsiteAnalytics();
+   const m=$('websiteResetMsg');if(m)m.textContent='✅ Reset done. Counting started again from '+new Date(j.resetAt).toLocaleString()+'.';
+ }catch(e){alert(e.message);}}
+// Website Views badge = NEW (unseen) views only. Opening the section
+// marks the displayed count as seen (saved on the server, so it stays
+// seen on any phone/browser); views after that show as a fresh badge.
+let waLast=null,waMarkingSeen=false;
+function waBadge(w){const nav=$('websiteNavCount');if(!nav)return;
+ const unseen=(w&&w.unseenTodayViews!=null)?w.unseenTodayViews:((w&&w.todayViews)||0);
+ nav.textContent=unseen;nav.style.display=(unseen>0)?'inline-block':'none';
+ nav.title='New website views since you last opened Website Views';}
+async function markWebsiteViewsSeen(){
+ if(!waLast||waMarkingSeen||!((waLast.unseenTodayViews||0)>0))return;
+ waMarkingSeen=true;
+ try{const j=await api('/api/admin/website-analytics/seen',{method:'POST',
+   body:JSON.stringify({date:waLast.todayDate,views:waLast.todayViews})});
+  if(j.website){waLast=j.website;waBadge(waLast);}
+ }catch(e){/* badge stays; next open retries */}
+ waMarkingSeen=false;}
+async function openWebsiteViews(){
+ const nav=$('websiteNavCount');if(nav)nav.style.display='none'; // seen diye dilam
+ goAdminSection('websiteViewsCard');
+ await loadWebsiteAnalytics(false,true);}
+function waCardVisible(){const c=$('websiteViewsCard');if(!c)return false;
+ const r=c.getBoundingClientRect();
+ return r.bottom>80&&r.top<window.innerHeight-80;}
+async function loadWebsiteAnalytics(silent,markSeen){try{const j=await api('/api/admin/website-analytics'),w=j.website||{};
+ waLast=w;
  const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
- const nav=$('websiteNavCount');if(nav){nav.textContent=w.todayViews||0;nav.style.display=(w.todayViews>0)?'inline-block':'none';}
+ waBadge(w);
  const src=(name,x)=>`<tr><td>${name}</td><td>${(x||{}).todayViews||0}</td><td>${(x||{}).views||0}</td><td>${(x||{}).todayDownloads||0}</td><td>${(x||{}).downloads||0}</td></tr>`;
  $('websiteViewsBox').innerHTML=`<div class="updatecountbox">📅 Today (${esc(w.todayDate||'')}): <b>${w.todayViews||0}</b> view(s) · <b>${w.todayUniqueVisitors||0}</b> visitor(s) · <b>${w.todayDownloads||0}</b> APK download(s)</div>
  <div class="sumgrid">
  ${box(w.totalViews||0,'Total Website Views')}${box(w.todayViews||0,'Today Views',1)}
  ${box(w.uniqueVisitors||0,'Unique Visitors')}${box(w.todayUniqueVisitors||0,'Today Visitors',1)}
  ${box(w.totalDownloads||0,'Total APK Downloads')}${box(w.todayDownloads||0,'Today APK Downloads',1)}</div>
+ ${(()=>{const p=w.periods||{},per=(x,l)=>box((x||{}).views||0,l+' Views')+box((x||{}).visitors||0,l+' Visitors',1)+box((x||{}).downloads||0,l+' Downloads');
+   return `<h3>🗓 Last 7 Days / Last 30 Days / This Month</h3><div class="sumgrid">${per(p.last7Days,'7 Days')}${per(p.last30Days,'30 Days')}${per(p.thisMonth,'This Month')}</div>`;})()}
+ ${waChartHtml(w)}
+ <h3>📅 Daily Hisab (last 30 days)</h3>
+ <div class="watablewrap"><table><tr><th>Date (Dhaka)</th><th>Views</th><th>Visitors</th><th>APK Downloads</th></tr>
+ ${(w.daily||[]).slice().reverse().map(x=>`<tr><td>${esc(x.date)}</td><td>${x.views||0}</td><td>${x.visitors||0}</td><td>${x.downloads||0}</td></tr>`).join('')}</table></div>
+ ${w.resetAt?`<p class="hint">Counting last reset / new start: <b>${esc(new Date(w.resetAt).toLocaleString())}</b></p>`:''}
  <table><tr><th>Source</th><th>Today Views</th><th>Total Views</th><th>Today Downloads</th><th>Total Downloads</th></tr>
  ${src('Main Website',(w.sources||{}).render)}${src('Free Website',(w.sources||{}).github)}${src('Other / Direct',(w.sources||{}).other)}</table>
- <p class="hint">Unique visitor = alada phone/browser. Same visitor abar ele total view barbe, kintu unique visitor ekbar-i count hobe.</p>`;
+ <p class="hint">Unique visitor = alada phone/browser. Same visitor abar ele total view barbe, kintu unique visitor ekbar-i count hobe.<br>Quick Find-er lal badge-e sudhu <b>notun (unseen)</b> view dekhabe — ei section khulle seen hoye badge chole jabe, pore notun view ele sudhu sei notun songkhya-tai dekhabe.</p>`;
+ if(markSeen||waCardVisible())await markWebsiteViewsSeen();
  }catch(e){if(!silent)$('websiteViewsBox').innerHTML='<span class="err">'+esc(e.message)+'</span>';}}
 async function loadSummary(silent){try{const j=await api('/api/admin/summary'),s=j.summary;
  const box=(n,l,light)=>`<div class="sumbox${light?' light':''}"><b>${n}</b><span>${l}</span></div>`;
@@ -1048,13 +1109,17 @@ async function autoRefreshAdmin(){
   const openEmails=[...document.querySelectorAll('.studentcard')].filter(c=>c.querySelector('.studentdetails.open')).map(c=>c.dataset.email);
   const activeId=document.activeElement&&document.activeElement.id;
   try{
-    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true),loadSummary(true),loadWebsiteAnalytics(true)]);
+    await Promise.allSettled([loadUsers(true),loadCodes(true),loadHelp(true),loadActivity(true),loadSummary(true),loadWebsiteAnalytics(true,waCardVisible())]);
     if(helpEmail&&$('helpThread').style.display==='block')await openHelpThread(helpEmail,true);
   }catch(e){}
   openEmails.forEach(em=>{const card=document.querySelector('.studentcard[data-email="'+CSS.escape(em)+'"]');if(card){const d=card.querySelector('.studentdetails');if(d)d.classList.add('open');}});
   if(Math.abs(window.scrollY-y)>2&&document.activeElement&&document.activeElement.id===activeId)window.scrollTo(0,y);
   window.__adminAutoRefresh=false;adminAutoRefreshing=false;
 }
+// Scroll kore Website Views card chokhe porleo seen: badge chole jabe.
+try{const waObs=new IntersectionObserver(es=>{es.forEach(e=>{
+  if(e.isIntersecting&&tok)markWebsiteViewsSeen();});},{threshold:0.08});
+ const waCardEl=$('websiteViewsCard');if(waCardEl)waObs.observe(waCardEl);}catch(e){}
 setInterval(autoRefreshAdmin,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoRefreshAdmin();});
 </script></body></html>
