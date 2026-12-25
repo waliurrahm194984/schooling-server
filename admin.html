@@ -568,7 +568,7 @@ async function restoreProduct(id){try{await api('/api/admin/products/restore',{m
 async function confirmPermanentDelProduct(id){const pr=allProducts.find(x=>x.id===id);if(!pr)return;
  if(!confirm('PERMANENT DELETE "'+pr.name+'"?\n\nThis removes the product, all '+(pr.orders||0)+' order(s) and their payment proofs FOREVER. Shop Taka Hisab will also lose these orders.\n\nThis CANNOT be undone and Restore will NOT bring it back.'))return;
  const typed=prompt('Strong confirm: type DELETE to permanently delete "'+pr.name+'".');
- if(typed!=='DELETE'){alert('Permanent delete cancelled. Nothing was deleted.');return;}
+ if(String(typed||'').trim().toUpperCase()!=='DELETE'){alert('Permanent delete cancelled. Nothing was deleted. Type DELETE exactly.');return;}
  try{const j=await api('/api/admin/products/permanent-delete',{method:'POST',body:JSON.stringify({id,confirm:'DELETE'})});
   $('prErr').textContent='Product permanently deleted: '+j.name+' ('+(j.ordersRemoved||0)+' order(s) removed).';loadProducts();loadSummary();loadActivity();}catch(e){alert(e.message);}}
 async function viewProductProof(id){const r=await fetch('/api/admin/product-proof?id='+encodeURIComponent(id),
@@ -734,19 +734,19 @@ async function addCourse(){if(courseLaunching)return;courseLaunching=true;try{$(
   $('cDesc').value='';$('cName').value='';$('cPrice').value='';$('cOldPrice').value='';$('cChapters').value='';$('cSemester').value='';$('cBkash').value='';$('cNagad').value='';$('cCover').value='';newCoverData='';$('cCoverPreview').style.display='none';
   setAccessType('cAdd','buy');window['_req_main']='';$('cErr').textContent=j.duplicate?(j.message||'Course already launched - duplicate was not created.'):'Course added.';loadCourses();
  }catch(e){$('cErr').textContent=e.message;}finally{courseLaunching=false;}}
-function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
+function confirmDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c){alert('Course list is old. Refreshing - tap Delete again.');loadCourses();return;}
  if(confirm('Delete "'+c.name+'" from the app?\n\nStudents will no longer see, buy or open it. Buyers: '+(c.buyers||0)+', proof pending: '+(c.proofPending||0)+'.\nEnrollments, payment proofs and lessons stay safe in admin. You can Restore it later.'))delCourse(id);}
 async function delCourse(id){try{await api('/api/admin/courses/delete',{method:'POST',
-  body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';loadCourses();loadUsers();loadSummary();}catch(e){alert(e.message);}}
+  body:JSON.stringify({id})});$('cErr').textContent='Course deleted from app. Student data kept safe.';alert('✅ Course deleted from app. You can Restore it later.');await loadCourses();loadUsers();loadSummary();}catch(e){alert(e.message);}}
 async function restoreCourse(id){try{await api('/api/admin/courses/restore',{method:'POST',
   body:JSON.stringify({id})});$('cErr').textContent='Course restored in app.';loadCourses();loadUsers();loadSummary();}catch(e){alert(e.message);}}
-async function confirmPermanentDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c)return;
+async function confirmPermanentDelCourse(id){const c=allCourses.find(x=>x.id===id);if(!c){alert('Course list is old. Refreshing - tap Permanent Delete again.');loadCourses();return;}
  if(!confirm('PERMANENT DELETE "'+c.name+'"?\n\nThis removes the course, ALL its lessons and class videos, buyer enrollments ('+(c.buyers||0)+' buyer(s), '+(c.proofPending||0)+' proof pending), payment proofs and activation codes FOREVER. Course Taka Hisab will also lose this course.\n\nThis CANNOT be undone and Restore will NOT bring it back.'))return;
  const typed=prompt('Strong confirm: type DELETE to permanently delete "'+c.name+'".');
- if(typed!=='DELETE'){alert('Permanent delete cancelled. Nothing was deleted.');return;}
+ if(String(typed||'').trim().toUpperCase()!=='DELETE'){alert('Permanent delete cancelled. Nothing was deleted. Type DELETE exactly.');return;}
  try{const j=await api('/api/admin/courses/permanent-delete',{method:'POST',body:JSON.stringify({id,confirm:'DELETE'})});
   $('cErr').textContent='Course permanently deleted: '+j.name+' ('+(j.lessonsRemoved||0)+' lesson(s), '+(j.videosRemoved||0)+' video(s), '+(j.enrollmentsRemoved||0)+' enrollment(s) removed).';
-  loadCourses();loadUsers();loadSummary();loadActivity();loadLessons();loadVideos();loadCodes();}catch(e){alert(e.message);}}
+  alert('✅ Course permanently deleted.');await loadCourses();loadUsers();loadSummary();loadActivity();loadLessons();loadVideos();loadCodes();}catch(e){alert('❌ Permanent delete failed: '+e.message);}}
 const FILTERS=[['all','All Students'],['notBought','Did Not Buy'],['courseBuy','Course Buy'],['proofPending','Pending Approval'],['approved','Approved'],['blocked','Blocked']];
 function buyerCourses(u){return Object.entries(u.enrollments||{}).filter(([,e])=>e.status==='approved').map(([cid,e])=>({c:allCourses.find(x=>x.id===cid)||{id:cid,name:cid},e}));}
 function isCourseBuyer(u){return buyerCourses(u).length>0;}
@@ -905,8 +905,12 @@ async function viewProof(email,courseId,btn){
   const b=await r.blob(); const img=document.createElement('img');
   img.className='proof'; img.src=URL.createObjectURL(b);
   btn.replaceWith(img);}
-async function act(email,action,courseId){await api('/api/admin/action',{method:'POST',
-  body:JSON.stringify({email,action,courseId:courseId||'rac'})});loadUsers();loadCourses();loadCodes();loadActivity();loadSummary();}
+async function act(email,action,courseId){
+  const labels={resetDevice:'Device Reset done. Next login from a new phone will auto-lock to that phone.',unlockDevice:'Unlock done. This account can now login on ALL phones, again and again.',lockDevice:'Lock done. Account is back to 1 phone only.',block:'Student blocked.',unblock:'Student unblocked.',approve:'Approved.',reject:'Rejected.',resetAccount:'Account Reset done.'};
+  try{const j=await api('/api/admin/action',{method:'POST',body:JSON.stringify({email,action,courseId:courseId||'rac'})});
+    await loadUsers();loadCourses();loadCodes();loadActivity();loadSummary();
+    alert('✅ '+(labels[action]||'Done.')+'\n'+email+(j.user?'\nDevice mode: '+deviceMode(j.user):''));
+  }catch(e){alert('❌ Could not do it: '+e.message+'\nPlease check internet / login again, then try once more.');loadUsers(true);}}
 let allCodes=[];
 async function loadCodes(silent){try{const j=await api('/api/admin/codes');
   allCodes=j.codes||[];

@@ -751,39 +751,56 @@ const deviceModeOf=u=>{normalizeDeviceMode(u);
 // Call ONLY after password/code verification, so a wrong password/code can
 // never consume a reset, migrate a binding, or change the mode.
 // Returns {result:'multi'|'bound'|'migrated'|'matched',tokenDeviceId} or null.
+function rememberDevice(u,id,dname){
+  if(!Array.isArray(u.knownDeviceIds))u.knownDeviceIds=[];
+  [u.deviceId,u.lastDeviceId,id].forEach(x=>{x=cleanDeviceId(x);if(x&&!u.knownDeviceIds.includes(x))u.knownDeviceIds.push(x);});
+  u.knownDeviceIds=u.knownDeviceIds.slice(-20);
+  if(!Array.isArray(u.knownDeviceNames))u.knownDeviceNames=[];
+  [u.deviceName,u.lastDeviceName,dname].forEach(x=>{x=cleanDeviceName(x);if(x&&!u.knownDeviceNames.includes(x))u.knownDeviceNames.push(x);});
+  u.knownDeviceNames=u.knownDeviceNames.slice(-10);
+}
 function bindOrMigrateDevice(u,primary,legacy,dname){
-  normalizeDeviceMode(u);
+  normalizeDeviceMode(u); rememberDevice(u,null,null);
   const presented=primary||legacy||null;
   if(u.deviceMultiUnlock){
-    // Permanent unlock: accept any phone, do NOT bind/auto-lock.
     if(dname)u.lastDeviceName=dname;
     if(presented)u.lastDeviceId=presented;
+    rememberDevice(u,presented,dname);
     return {result:'multi',tokenDeviceId:presented||u.deviceId||null};
   }
   if(u.deviceResetPending||!u.deviceId){
-    if(presented){u.deviceId=presented;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
-      if(dname)u.deviceName=dname;return {result:'bound',tokenDeviceId:presented};}
+    if(presented){const wasReset=!!u.deviceResetPending;u.deviceId=presented;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
+      if(dname)u.deviceName=dname;
+      if(wasReset){u.knownDeviceIds=[presented];u.knownDeviceNames=dname?[dname]:[];u.lastDeviceId=presented;u.lastDeviceName=dname||u.lastDeviceName;}
+      else rememberDevice(u,presented,dname);
+      return {result:'bound',tokenDeviceId:presented};}
     return {result:'matched',tokenDeviceId:u.deviceId||null};
   }
-  if(primary&&primary===u.deviceId){if(dname)u.deviceName=dname;return {result:'matched',tokenDeviceId:primary};}
-  if(legacy&&legacy===u.deviceId&&isStableDeviceId(primary)){
-    u.deviceId=primary;u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
-    if(dname)u.deviceName=dname;return {result:'migrated',tokenDeviceId:primary};
+  // Any device this account has EVER legitimately used (legacy UUID,
+  // stable ID, fallback ID from before an update/reinstall) is the same
+  // student's phone history - never falsely reject it. Prefer stable ID.
+  const known=new Set([u.deviceId,...(u.knownDeviceIds||[])].filter(Boolean));
+  if((primary&&known.has(primary))||(legacy&&known.has(legacy))){
+    const chosen=isStableDeviceId(primary)?primary:(primary&&known.has(primary)?primary:u.deviceId);
+    u.deviceId=chosen; if(dname)u.deviceName=dname; rememberDevice(u,presented,dname);
+    return {result:chosen!==presented&&legacy&&known.has(legacy)?'migrated':'matched',tokenDeviceId:chosen};
   }
-  // Same phone, same password, no Forgot Password (user rule 2026-12-24):
-  // legacy UUID was lost (uninstall/data-clear) but the exact bound device
-  // name/model/Android version matches and password/code already verified
-  // by caller -> recognise the same phone once and rebind. One-time only;
-  // a later ID change needs admin Device Reset or Gmail OTP. Stable-bound
-  // accounts never rebind this way (different stable ID = different phone).
+  // Same phone after update/reinstall where the ID changed (legacy UUID
+  // lost, Android-ID fallback regenerated): correct password/code already
+  // verified by caller + device name/model matches a name this account
+  // has used before -> recognise and rebind. NOT one-time: reinstalling
+  // again must not lock the owner out again (2026-12-25 report). Admin
+  // Device Reset / Unlock remain the route for a genuinely new phone
+  // with a different name/model.
   const normName=v=>String(v||'').trim().toLowerCase().replace(/\s+/g,' ');
-  const coreName=v=>{let s=normName(v).replace(/\s*\(android[^)]*\)\s*$/,'');
-    if(s.includes(' - '))s=s.split(' - ').pop().trim(); return s;};
-  const boundNames=[u.deviceName,u.lastDeviceName].filter(Boolean);
-  if(presented&&!u.deviceNameRebindUsed&&dname&&boundNames.length
+  const coreName=v=>{let x=normName(v).replace(/\s*\(android[^)]*\)\s*$/,'');
+    if(x.includes(' - '))x=x.split(' - ').pop().trim(); return x;};
+  const boundNames=[u.deviceName,u.lastDeviceName,...(u.knownDeviceNames||[])].filter(Boolean);
+  if(presented&&dname&&boundNames.length
      &&boundNames.some(n=>normName(n)===normName(dname)||(coreName(n)&&coreName(n)===coreName(dname)))){
     u.deviceId=presented;u.deviceNameRebindUsed=true;if(dname)u.deviceName=dname;
     u.deviceResetPending=false;u.deviceMultiUnlock=false;u.deviceUnlocked=false;
+    rememberDevice(u,presented,dname);
     return {result:'rebound',tokenDeviceId:presented};
   }
   return null;
@@ -1580,7 +1597,7 @@ const server = http.createServer(async (req,res)=>{
         const c=db.courses.find(x=>x.id===id);
         if(!c) return send(res,404,{error:'Course not found.'});
         if(!c.deletedAt){ c.deletedAt=new Date().toISOString(); c.updatedAt=c.deletedAt;
-          logActivity('course','admin','Course deleted from app (enrollments kept): '+c.name); save(); }
+          logActivity('course','admin','Course deleted from app (enrollments kept): '+c.name); try{await flushSave();}catch(e){return send(res,500,{error:'Delete could not be saved permanently. Please try again.'});} }
         return send(res,200,{ok:true,course:pubCourse(c,null,true)});
       }
       if (p==='/api/admin/courses/restore' && req.method==='POST'){
@@ -1588,7 +1605,7 @@ const server = http.createServer(async (req,res)=>{
         const c=db.courses.find(x=>x.id===id);
         if(!c) return send(res,404,{error:'Course not found.'});
         c.deletedAt=null; c.updatedAt=new Date().toISOString();
-        logActivity('course','admin','Course restored in app: '+c.name); save();
+        logActivity('course','admin','Course restored in app: '+c.name); try{await flushSave();}catch(e){return send(res,500,{error:'Restore could not be saved permanently. Please try again.'});}
         return send(res,200,{ok:true,course:pubCourse(c,null,true)});
       }
       if (p==='/api/admin/courses/permanent-delete' && req.method==='POST'){
@@ -1610,8 +1627,9 @@ const server = http.createServer(async (req,res)=>{
         if(!db.permanentlyDeleted||typeof db.permanentlyDeleted!=='object')db.permanentlyDeleted={courses:[],products:[]};
         if(!Array.isArray(db.permanentlyDeleted.courses))db.permanentlyDeleted.courses=[];
         if(!db.permanentlyDeleted.courses.includes(id))db.permanentlyDeleted.courses.push(id);
+        // flush after logActivity below via marker
         logActivity('course','admin','Course PERMANENTLY deleted: '+c.name+' ('+goneLessons.length+' lesson(s), '+goneVideos.length+' class video(s), '+enrollmentsRemoved+' enrollment(s), '+(codesBefore-db.activationCodes.length)+' code(s) removed). This cannot be undone.');
-        save();
+        try{await flushSave();}catch(e){return send(res,500,{error:'Permanent delete could not be saved permanently. Please try again.'});}
         for(const l of goneLessons) for(const f of [l.file,l.notePdf,...(l.noteFiles||[])]) if(f){try{await deleteFile('lessons',f);}catch(e){}}
         for(const v of goneVideos) if(v.file){try{await deleteFile('videos',v.file);}catch(e){}}
         for(const f of proofFiles){try{await deleteFile('proofs',f);}catch(e){}}
@@ -1630,7 +1648,9 @@ const server = http.createServer(async (req,res)=>{
         const bAct=await body(req); const email=String(bAct.email||'').trim().toLowerCase(),action=bAct.action,courseId=bAct.courseId; const u=db.users[email];
         if(!u) return send(res,404,{error:'User not found'});
         const cid=courseId||'rac';
-        if(!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
+        // Device/block/reset actions must work even if that course was
+        // deleted - only approve/reject need a real course.
+        if((action==='approve'||action==='reject')&&!db.courses.find(c=>c.id===cid)) return send(res,404,{error:'Course not found.'});
         const e=enrollment(u,cid);
         if(action==='approve'){const course=db.courses.find(c=>c.id===cid);const wasApproved=e.status==='approved';if(typeof e.paidAmount!=='number')e.paidAmount=course?(course.isFree?0:(course.price||0)):0;e.status='approved';if(!wasApproved||!e.approvedAt)e.approvedAt=new Date().toISOString();
           db.activationCodes.forEach(c=>{if(c.usedBy===email&&c.courseId===cid){c.status='approved';c.approvedAt=e.approvedAt;}});}
@@ -1651,7 +1671,7 @@ const server = http.createServer(async (req,res)=>{
           // 1. DEVICE RESET (one-time): next correct login from any phone
           // binds + auto-locks to that phone; old phone then rejected.
           // Clears permanent unlock. Course access kept; phone not wiped.
-          u.deviceResetPending=true; u.deviceMultiUnlock=false; u.deviceUnlocked=false; u.deviceNameRebindUsed=false;
+          u.deviceResetPending=true; u.deviceMultiUnlock=false; u.deviceUnlocked=false; u.deviceNameRebindUsed=false; u.knownDeviceIds=[]; u.knownDeviceNames=[];
           logActivity('device','admin','Device reset for '+email+' - next login from a new phone will auto-lock permanently to that phone. Course access kept.');}
         else if(action==='unlockDevice'){
           // 2. UNLOCK (ALL PHONES, permanent): premium/staff/team account
@@ -1662,11 +1682,15 @@ const server = http.createServer(async (req,res)=>{
           const target=u.lastDeviceId||u.deviceId;
           if(!target) return send(res,400,{error:'Student has not logged in from any phone yet. Let them login first, then Lock.'});
           u.deviceId=target; if(u.lastDeviceName)u.deviceName=u.lastDeviceName;
+          u.knownDeviceIds=[target]; u.knownDeviceNames=u.deviceName?[u.deviceName]:[];
           u.deviceResetPending=false; u.deviceMultiUnlock=false; u.deviceUnlocked=false;
           logActivity('device','admin','Device locked for '+email+' to the latest phone.');}
         else return send(res,400,{error:'unknown action'});
-        syncLegacy(u);
-        save(); return send(res,200,{user:pubUser(u)});
+        syncLegacy(u); rememberDevice(u,null,null);
+        // Durable BEFORE success: admin must never see a button "work"
+        // then revert after a restart/sleep.
+        try{ await flushSave(); }catch(err){ return send(res,500,{error:'Could not save permanently. Please try again.'}); }
+        return send(res,200,{ok:true,action,user:pubUser(u)});
       }
       if (p==='/api/admin/codes' && req.method==='GET')
         return send(res,200,{codes:db.activationCodes.slice().reverse(),settings:db.codeSettings});
