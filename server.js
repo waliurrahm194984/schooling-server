@@ -895,13 +895,16 @@ const server = http.createServer(async (req,res)=>{
       const b=await body(req,4096);
       const counted=recordWebsiteView(req,b.visitorId,String(b.source||'').slice(0,20));
       return send(res,200,{ok:true,counted}); }
+    if (p==='/app'||p==='/app/') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store',...secHeaders(req),'X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: data: https:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}); return res.end(fs.readFileSync(path.join(__dirname,'webapp.html'))); }
+    if (p==='/app-manifest.webmanifest') { res.writeHead(200,{'Content-Type':'application/manifest+json; charset=utf-8','Cache-Control':'public, max-age=86400',...secHeaders(req)}); return res.end(JSON.stringify({name:'Schooling',short_name:'Schooling',description:'Schooling diploma courses',start_url:'/app',scope:'/app',display:'standalone',background_color:'#07163a',theme_color:'#07163a',icons:[{src:'/icon-192.png',sizes:'192x192',type:'image/png',purpose:'any'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'any'},{src:'/icon-512.png',sizes:'512x512',type:'image/png',purpose:'maskable'}]})); }
+    if (p==='/api/web-auth-config' && req.method==='GET') return send(res,200,{apple:!!(process.env.APPLE_CLIENT_ID&&process.env.APPLE_TEAM_ID&&process.env.APPLE_KEY_ID&&process.env.APPLE_PRIVATE_KEY),gmail:true});
     if (p==='/admin'){ res.writeHead(200,{'Content-Type':'text/html; charset=utf-8',...secHeaders(req),
       'Cache-Control':'no-store, no-cache, must-revalidate','Pragma':'no-cache','Expires':'0','X-Robots-Tag':'noindex, nofollow','Cross-Origin-Opener-Policy':'same-origin','Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"});
       return res.end(fs.readFileSync(path.join(__dirname,'admin.html'))); }
 
     if (p==='/api/signup' && req.method==='POST'){
       if(!rateOk(req,'signup',10,3600e3)) return send(res,429,{error:'Too many sign-up attempts. Please try again later.'});
-      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId,legacyDeviceId,deviceName}=await body(req);
+      const {name,boardRoll,email,phone,semester,institute,parentsName,parentsNumber,password,confirmPassword,rePassword,deviceId,legacyDeviceId,deviceName,platform}=await body(req);
       const em=String(email||'').trim().toLowerCase();
       const nm=String(name||'').trim().slice(0,80);
       const roll=String(boardRoll||'').trim().slice(0,40);
@@ -917,7 +920,7 @@ const server = http.createServer(async (req,res)=>{
       if(semester!==undefined&&semester!==''&&semester!==null&&!cleanSemester(semester)) return send(res,400,{error:'Select your semester (1 to 8).'});
       // One Gmail = one account, even with a different password.
       if(db.users[em]) return send(res,409,{error:'This Gmail already has an account, please login'});
-      const dev=reqDeviceIds({deviceId,legacyDeviceId},req).primary;
+      const dev=(platform==='web')?null:reqDeviceIds({deviceId,legacyDeviceId},req).primary;
       db.users[em]={email:em,passHash:hashPw(password),createdAt:new Date().toISOString(),
         status:'pending',blocked:false,verified:false,verifyResends:0,proofFile:null,enrollments:{rac:{status:'pending',proofFile:null,proofAt:null,approvedAt:null}},deviceId:dev,deviceName:reqDeviceName({deviceName},req),deviceResetPending:false,deviceMultiUnlock:false,deviceUnlocked:false,lastDeviceId:dev,lastDeviceName:reqDeviceName({deviceName},req),
         lastLoginAt:new Date().toISOString(),
@@ -926,7 +929,7 @@ const server = http.createServer(async (req,res)=>{
       return send(res,200,{needVerification:true,email:em,user:pubUser(db.users[em]),message:'A 6-digit verification code was sent to your Gmail. Check inbox and Spam, then enter the code to activate your account.'});
     }
     if (p==='/api/verify-email' && req.method==='POST'){
-      const {email,code,deviceId,legacyDeviceId,deviceName}=await body(req);
+      const {email,code,deviceId,legacyDeviceId,deviceName,platform}=await body(req);
       const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
       if(!u) return send(res,404,{error:'Account not found. Please create an account first.'});
       if(u.blocked) return send(res,401,{error:'Wrong password'});
@@ -939,7 +942,7 @@ const server = http.createServer(async (req,res)=>{
       const ids=reqDeviceIds({deviceId,legacyDeviceId},req);
       const dname=reqDeviceName({deviceName},req);
       // Correct code proven above; now enforce/migrate the one-phone binding.
-      const vBind=bindOrMigrateDevice(u,ids.primary,ids.legacy,dname);
+      const vBind=(platform==='web')?{result:'web',tokenDeviceId:null}:bindOrMigrateDevice(u,ids.primary,ids.legacy,dname);
       if(!vBind)
         return send(res,403,{error:DEVICE_MSG});
       u.verified=true;u.verifyCodeHash=null;u.verifyExpires=0;
@@ -947,7 +950,7 @@ const server = http.createServer(async (req,res)=>{
       logActivity('verify',em,em+' verified Gmail and activated the account.');save();
       if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
       if(hasMailProvider())sendMailTo(em,'Welcome to Schooling! 🎓','অভিনন্দন '+((u.profile||{}).name||'')+'! তোমার Gmail যাচাই সম্পন্ন হয়েছে। Welcome to Schooling - your account is active. Login to the app and start learning. - Teacher',welcomeMailHtml((u.profile||{}).name)).catch(e=>console.log('welcome mail failed',e.message));
-      return send(res,200,{verified:true,token:sign({email:em,deviceId:vBind.tokenDeviceId||u.deviceId}),user:pubUser(u),
+      return send(res,200,{verified:true,token:(platform==='web'?sign({email:em,web:true}):sign({email:em,deviceId:vBind.tokenDeviceId||u.deviceId})),user:pubUser(u),
         message:'Gmail verified. Welcome to Schooling!'});
     }
     if (p==='/api/resend-code' && req.method==='POST'){
@@ -1032,6 +1035,19 @@ const server = http.createServer(async (req,res)=>{
       if(dname){ try{ await flushSave(); }catch(e){ console.log('device name durable save failed',e.message); } }
       return send(res,200,{token:sign({email:em,deviceId:bind.tokenDeviceId||u.deviceId}), user:pubUser(u)});
     }
+    if (p==='/api/web-login' && req.method==='POST'){
+      const {email,password}=await body(req);
+      if(!rateOk(req,'login',30,15*60e3,String(email||'').toLowerCase().slice(0,80)))
+        return send(res,429,{error:'Too many login attempts. Please wait and try again.'});
+      const em=String(email||'').trim().toLowerCase(); const u=db.users[em];
+      if(!u || !checkPw(password||'', u.passHash)) return send(res,401,{error:'Wrong password'});
+      if(u.blocked) return send(res,403,{error:'Your account is blocked. Contact Schooling Management: schoolingedu057@gmail.com'});
+      if(u.verified===false) return send(res,403,{error:'Please verify your Gmail first. Enter the 6-digit code sent to your Gmail.',needVerification:true,email:em});
+      // Web (iPhone) session is separate: never binds/rebinds the Android
+      // one-phone device lock, never consumes Device Reset.
+      u.lastWebLoginAt=new Date().toISOString(); save();
+      return send(res,200,{token:sign({email:em,web:true}),user:pubUser(u)});
+    }
     const auth = verify((req.headers.authorization||'').replace('Bearer ','') || url.searchParams.get('tok'));
     let me = auth && auth.email ? db.users[auth.email] : null;
     // Same phone, pre-migration token: signed token proves the legacy device
@@ -1055,7 +1071,7 @@ const server = http.createServer(async (req,res)=>{
     // Multi-unlock: token from any phone accepted. Reset-pending: old
     // tokens are dead until the next login binds/auto-locks a phone.
     // Locked: token must be from the bound phone.
-    if(me && auth.deviceId && (me.deviceResetPending || (!me.deviceMultiUnlock && me.deviceId && auth.deviceId!==me.deviceId))){ deviceMismatch=true; me=null; }
+    if(me && !(auth&&auth.web) && auth.deviceId && (me.deviceResetPending || (!me.deviceMultiUnlock && me.deviceId && auth.deviceId!==me.deviceId))){ deviceMismatch=true; me=null; }
     if(deviceMismatch && p.startsWith('/api/') && !p.startsWith('/api/admin/'))
       return send(res,403,{error:DEVICE_MSG});
     // Device name must show in admin even if the student logged in before

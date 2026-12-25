@@ -1,0 +1,161 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Schooling</title><meta name="theme-color" content="#07163a">
+<link rel="manifest" href="/app-manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schooling">
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:#f4f6fb;color:#12284b;padding-bottom:78px}
+header{position:sticky;top:0;z-index:5;background:#07163a;color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px}
+header img{width:42px;height:42px;border-radius:10px}header b{font-size:20px}.gold{color:#ffc857}
+main{max-width:720px;margin:auto;padding:16px}.card{background:#fff;border-radius:18px;padding:16px;margin:0 0 14px;box-shadow:0 4px 18px rgba(7,22,58,.08)}
+input,select,textarea{width:100%;padding:13px;border:1px solid #ccd5e5;border-radius:12px;margin:6px 0 12px;font-size:16px;background:#fff}
+button{background:#07163a;color:#fff;border:0;border-radius:12px;padding:13px 16px;font-weight:700;font-size:16px;cursor:pointer}
+button.goldb{background:#ffc857;color:#07163a}button.light{background:#e8edf7;color:#12284b}button:disabled{opacity:.5}
+.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1}.muted{color:#64748b}.price{font-size:22px;font-weight:800}
+.course img.cover{width:100%;height:180px;object-fit:cover;border-radius:14px;background:#07163a}
+nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #dde3ef;display:flex;z-index:6;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;background:none;color:#12284b;border-radius:0;padding:10px 2px;font-size:12px}nav button.on{color:#b88600}
+.chip{display:inline-block;background:#fff3d6;color:#7a5a00;padding:4px 10px;border-radius:999px;font-size:13px;font-weight:700}
+video{width:100%;border-radius:14px;background:#000}.noteimg{width:100%;border-radius:12px;margin:8px 0}
+#msg{white-space:pre-wrap}.err{color:#b00020}.ok{color:#0b6e4f}.hidden{display:none}
+.teacher{display:flex;gap:12px;align-items:center}.teacher img{width:64px;height:64px;border-radius:50%;object-fit:cover;background:#e8edf7}
+.sem{display:flex;gap:8px;overflow-x:auto;padding-bottom:8px}.sem button{white-space:nowrap;padding:9px 13px;font-size:14px}
+.msg{padding:10px 12px;border-radius:14px;margin:8px 0;max-width:85%}.mine{background:#07163a;color:#fff;margin-left:auto}.theirs{background:#e8edf7}
+</style></head><body>
+<header><img src="/logo.png" alt=""><div><b>Schooling</b><div class="gold" style="font-size:11px;letter-spacing:2px">LEARN • GROW • SUCCEED</div></div></header>
+<main><div id="msg"></div><div id="view"></div></main>
+<nav id="nav" class="hidden">
+<button data-v="home">Home</button><button data-v="courses">Course</button><button data-v="your">Your Course</button><button data-v="help">Help</button><button data-v="profile">Profile</button>
+</nav>
+<script>
+const $=s=>document.querySelector(s), view=$('#view'), msg=$('#msg');
+let token=localStorage.getItem('schoolingWebToken')||'', me=null, courses=[], teachers=[], settings={}, homeData=null;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bn=n=>String(n??'').replace(/\d/g,d=>'০১২৩৪৫৬৭৮৯'[d]);
+function show(t,cls=''){msg.innerHTML=t?`<div class="card ${cls}">${esc(t)}</div>`:''}
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(opt.headers||{})}});
+ const d=await r.json().catch(()=>({})); if(!r.ok) throw Object.assign(new Error(d.error||'Something went wrong'),{data:d}); return d}
+const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b)});
+function navOn(v){document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
+document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>go(b.dataset.v));
+function go(v){show('');navOn(v);({home,courses:()=>courseList(),your:()=>courseList(true),help,profile}[v]||home)()}
+
+function loginView(){
+ $('#nav').classList.add('hidden');
+ view.innerHTML=`<div class="card" style="text-align:center"><img src="/logo.png" style="width:96px;border-radius:20px">
+ <h1>Schooling</h1><p class="muted">Login with your Schooling Gmail account.<br>Same account works in the Android app.</p></div>
+ <div class="card"><label>Gmail</label><input id="email" type="email" autocomplete="username" value="${esc(localStorage.getItem('schoolingWebEmail')||'')}">
+ <label>Password</label><input id="password" type="password" autocomplete="current-password">
+ <button class="goldb" style="width:100%" onclick="doLogin()">Login</button>
+ <div class="row" style="margin-top:10px"><button class="light" onclick="signupView()">Account Create</button>
+ <button class="light" onclick="forgotView()">Forgot Password</button></div>
+ <p class="muted" style="font-size:13px">iPhone: Safari Share → Add to Home Screen to use Schooling like an app.</p></div>`;
+}
+async function doLogin(){try{show('Logging in…');const email=$('#email').value.trim();
+ const d=await post('/api/web-login',{email,password:$('#password').value});
+ token=d.token;localStorage.setItem('schoolingWebToken',token);localStorage.setItem('schoolingWebEmail',email);me=d.user;await load();go('home')}
+ catch(e){show(e.message,'err');if(e.data&&e.data.needVerification)verifyView($('#email').value.trim())}}
+function signupView(){view.innerHTML=`<div class="card"><h2>Account Create</h2>
+ ${[['name','Name','text'],['boardRoll','Board Roll','text'],['email','Gmail','email'],['phone','Mobile Number','tel'],['institute','Institute','text'],['password','Password','password'],['confirmPassword','Re-Password','password']].map(f=>`<label>${f[1]}</label><input id="${f[0]}" type="${f[2]}">`).join('')}
+ <label>Semester</label><select id="semester"><option value="">Select</option>${[1,2,3,4,5,6,7,8].map(n=>`<option>${n}</option>`).join('')}</select>
+ <button class="goldb" style="width:100%" onclick="doSignup()">Account Create</button>
+ <button class="light" style="width:100%;margin-top:10px" onclick="loginView()">Back to Login</button></div>`}
+async function doSignup(){try{const b={platform:'web'};['name','boardRoll','email','phone','institute','password','confirmPassword','semester'].forEach(id=>b[id]=$('#'+id).value.trim());
+ const d=await post('/api/signup',b);show(d.message,'ok');verifyView(b.email)}catch(e){show(e.message,'err')}}
+function verifyView(email){view.innerHTML=`<div class="card"><h2>Verify Gmail</h2>
+ <p class="muted">Enter the 6-digit code sent to ${esc(email)}. Check inbox and Spam.</p>
+ <input id="code" inputmode="numeric" maxlength="6" placeholder="6-digit code">
+ <button class="goldb" style="width:100%" onclick="doVerify('${esc(email)}')">Verify</button>
+ <button class="light" style="width:100%;margin-top:10px" onclick="resend('${esc(email)}')">Resend Code</button></div>`}
+async function doVerify(email){try{const d=await post('/api/verify-email',{email,code:$('#code').value.trim(),platform:'web'});
+ if(d.token){token=d.token;localStorage.setItem('schoolingWebToken',token);me=d.user;await load();go('home')}else{show(d.message,'ok');loginView()}}catch(e){show(e.message,'err')}}
+async function resend(email){try{show((await post('/api/resend-code',{email})).message,'ok')}catch(e){show(e.message,'err')}}
+function forgotView(){view.innerHTML=`<div class="card"><h2>Forgot Password</h2><label>Gmail</label><input id="email" type="email">
+ <button class="goldb" style="width:100%" onclick="doForgot()">Send Code</button>
+ <label style="display:block;margin-top:16px">Code</label><input id="code" inputmode="numeric" maxlength="6">
+ <label>New Password</label><input id="newPassword" type="password">
+ <button style="width:100%" onclick="doReset()">Change Password</button>
+ <button class="light" style="width:100%;margin-top:10px" onclick="loginView()">Back to Login</button></div>`}
+async function doForgot(){try{show((await post('/api/forgot-password',{email:$('#email').value.trim()})).message,'ok')}catch(e){show(e.message,'err')}}
+async function doReset(){try{show((await post('/api/reset-password',{email:$('#email').value.trim(),code:$('#code').value.trim(),newPassword:$('#newPassword').value})).message,'ok');loginView()}catch(e){show(e.message,'err')}}
+
+async function load(){const d=await api('/api/home');homeData=d;me=d.user;courses=d.courses||[];teachers=d.teachers||[];settings=d.settings||{};
+ $('#nav').classList.remove('hidden')}
+function courseCard(c){const e=c.enrollment||{};const access=c.isFree||e.status==='approved';
+ return `<div class="card course"><img class="cover" src="${esc(c.cover||'/logo.png')}" alt="">
+ <h3>${esc(c.name)}</h3><p class="muted">${esc(c.description||'')}</p>
+ <span class="chip">${c.isComingSoon?'Coming Soon':c.isFree?'Free':'Semester '+(c.semester||'-')}</span>
+ ${!c.isFree&&!c.isComingSoon?`<p class="price">${c.oldPrice?`<s class="muted">${bn(c.oldPrice)} টাকা</s> `:''}${bn(c.price)} টাকা</p>`:''}
+ <p class="muted">${bn(c.lessonCount||0)} lessons</p>
+ <button class="goldb" style="width:100%" onclick="courseDetail('${esc(c.id)}')">${access?'View Course':c.isComingSoon?'Coming Soon':'Buy Course'}</button></div>`}
+function home(){view.innerHTML=`
+ ${teachers.length?`<h2>Teacher Panel</h2>${teachers.map(t=>`<div class="card teacher"><img src="${esc(t.photo||'/logo.png')}"><div><b>${esc(t.name||'Teacher')}</b><div class="muted">${esc(t.subject||'')} ${esc(t.studiedAt||'')}</div><div>${esc(t.bio||'')}</div></div></div>`).join('')}`:''}
+ <h2>Running Courses</h2>${courses.length?courses.map(courseCard).join(''):'<div class="card">No course content yet</div>'}
+ <div class="card"><h3>Contact with us</h3><p>${settings.whatsappNumber?`<a href="https://wa.me/88${esc(String(settings.whatsappNumber).replace(/\D/g,''))}">WhatsApp</a><br>`:''}
+ <a href="mailto:${esc(settings.contactEmail||'schoolingedu057@gmail.com')}">${esc(settings.contactEmail||'schoolingedu057@gmail.com')}</a></p></div>`}
+let semFilter='';
+function courseList(yours=false){let list=yours?courses.filter(c=>c.isFree||(c.enrollment||{}).status==='approved'):courses;
+ if(semFilter)list=list.filter(c=>String(c.semester)===semFilter);
+ view.innerHTML=`<h2>${yours?'Your Course':'Course and Contents'}</h2>
+ <div class="sem"><button class="${!semFilter?'goldb':'light'}" onclick="semFilter='';courseList(${yours})">All</button>
+ ${[1,2,3,4,5,6,7,8].map(n=>`<button class="${semFilter==n?'goldb':'light'}" onclick="semFilter='${n}';courseList(${yours})">Semester ${n}</button>`).join('')}</div>
+ ${list.length?list.map(courseCard).join(''):'<div class="card">No course content yet</div>'}`}
+async function courseDetail(id){const c=courses.find(x=>x.id===id);if(!c)return;const e=c.enrollment||{};
+ const access=c.isFree||e.status==='approved';
+ if(access)return lessons(id);
+ view.innerHTML=`<div class="card course"><img class="cover" src="${esc(c.cover||'/logo.png')}"><h2>${esc(c.name)}</h2>
+ <p>${esc(c.description||'')}</p>
+ ${c.isComingSoon?'<p class="chip">কোর্সটি শীঘ্রই চালু হবে</p>':`
+ <p class="price">${c.oldPrice?`<s class="muted">${bn(c.oldPrice)} টাকা</s> `:''}${bn(c.price)} টাকা</p>
+ <h3>How to Buy a Course</h3>
+ <p>bKash: <b>${esc(c.bkash||settings.bkashNumber||'')}</b> <button class="light" onclick="navigator.clipboard.writeText('${esc(c.bkash||settings.bkashNumber||'')}')">Copy</button></p>
+ <p>Nagad: <b>${esc(c.nagad||settings.nagadNumber||'')}</b> <button class="light" onclick="navigator.clipboard.writeText('${esc(c.nagad||settings.nagadNumber||'')}')">Copy</button></p>
+ <p class="muted">Status: ${esc(e.status||'pending')}${e.hasProof?' • Payment proof sent':''}</p>
+ <label>Documents (payment proof photo)</label><input id="proof" type="file" accept="image/*">
+ <button style="width:100%" onclick="sendProof('${esc(id)}')">Send Documents</button>
+ <label style="display:block;margin-top:16px">Activation Code</label><input id="actcode">
+ <button class="goldb" style="width:100%" onclick="activate('${esc(id)}')">Unlock</button>`}
+ </div>`}
+function fileData(input){return new Promise((res,rej)=>{const f=input.files[0];if(!f)return rej(new Error('Choose a photo first.'));
+ const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f)})}
+async function sendProof(id){try{const image=await fileData($('#proof'));const d=await post('/api/proof',{courseId:id,image});
+ courses=d.courses;me=d.user;show('Documents sent. Pending approval.','ok');courseDetail(id)}catch(e){show(e.message,'err')}}
+async function activate(id){try{const d=await post('/api/activate',{courseId:id,code:$('#actcode').value});
+ courses=d.courses;me=d.user;show(d.message,'ok');courseDetail(id)}catch(e){show(e.message,'err')}}
+const chapBn=['প্রথম','দ্বিতীয়','তৃতীয়','চতুর্থ','পঞ্চম','ষষ্ঠ','সপ্তম','অষ্টম','নবম','দশম'];
+async function lessons(id){try{const c=courses.find(x=>x.id===id);
+ if(c&&c.isFree&&(c.enrollment||{}).status!=='approved'){const d=await post('/api/courses/free-access',{courseId:id});courses=d.courses;me=d.user}
+ const [l,v]=await Promise.all([api('/api/lessons?courseId='+encodeURIComponent(id)),api('/api/videos?courseId='+encodeURIComponent(id))]);
+ const all=[...(l.lessons||[]),...(v.videos||[])].sort((a,b)=>(a.chapter-b.chapter)||String(a.createdAt).localeCompare(String(b.createdAt)));
+ const by={};all.forEach(x=>{(by[x.chapter||1]=by[x.chapter||1]||[]).push(x)});
+ view.innerHTML=`<h2>${esc(c?c.name:'Course')}</h2>`+(all.length?Object.keys(by).sort((a,b)=>a-b).map(ch=>
+  `<h3>${chapBn[ch-1]||bn(ch)} অধ্যায়</h3>`+by[ch].map(x=>`<div class="card"><b>${esc(x.title)}</b>
+   <div class="row" style="margin-top:10px">${x.url?`<button class="goldb" onclick="playLesson('${esc(x.url)}','${esc(x.title)}')">ভিডিও</button>`:''}
+   ${(x.notePages||x.notePdf)?`<button class="light" onclick="showNote('${esc(x.id)}',${x.notePages||0},${x.notePdf?1:0})">নোট</button>`:''}</div>
+   <div id="box-${esc(x.id)}"></div></div>`).join('')).join(''):'<div class="card">No course content yet</div>');
+ }catch(e){show(e.message,'err')}}
+function withTok(u){return u.startsWith('/api/')?u+(u.includes('?')?'&':'?')+'tok='+encodeURIComponent(token):u}
+function playLesson(u,title){view.innerHTML=`<div class="card"><h3>${esc(title)}</h3>
+ <video controls playsinline src="${esc(withTok(u))}"></video>
+ <button class="light" style="width:100%;margin-top:10px" onclick="go('your')">Back</button></div>`}
+function showNote(id,pages,pdf){const box=document.getElementById('box-'+id);if(!box)return;
+ box.innerHTML=(pdf?`<iframe src="${esc(withTok('/api/lesson-note/'+id+'/pdf'))}" style="width:100%;height:70vh;border:0"></iframe>`:'')+
+ Array.from({length:pages},(_,i)=>`<img class="noteimg" src="${esc(withTok('/api/lesson-note/'+id+'/'+i))}">`).join('')}
+async function help(){try{const d=await api('/api/help');
+ view.innerHTML=`<h2>Help & Support</h2><div class="card">${(d.messages||[]).map(m=>`<div class="msg ${m.from==='student'?'mine':'theirs'}">${esc(m.text||'')}${m.image?`<img class="noteimg" src="${esc(m.image)}">`:''}${m.voiceId?`<audio controls src="${esc(withTok('/api/help/voice/'+m.voiceId))}"></audio>`:''}</div>`).join('')||'<p class="muted">No messages yet</p>'}
+ <textarea id="htext" placeholder="Write your message"></textarea>
+ <button class="goldb" style="width:100%" onclick="sendHelp()">Send</button></div>`}catch(e){show(e.message,'err')}}
+async function sendHelp(){try{await post('/api/help',{text:$('#htext').value});help()}catch(e){show(e.message,'err')}}
+async function profile(){try{const d=await api('/api/profile');const p=d.profile;me=d.user;
+ view.innerHTML=`<div class="card"><h2>Profile</h2><p class="muted">${esc(me.email)} • Profile ${bn(p.profileCompletion||0)}%</p>
+ ${[['name','Name'],['boardRoll','Board Roll'],['phone','Mobile Number'],['institute','Institute'],['semester','Semester'],['parentsName','Parents Name'],['parentsNumber','Parents Number']].map(f=>`<label>${f[1]}</label><input id="p-${f[0]}" value="${esc(p[f[0]]||'')}">`).join('')}
+ <button class="goldb" style="width:100%" onclick="saveProfile()">Save</button>
+ <button class="light" style="width:100%;margin-top:10px" onclick="logout()">Logout</button></div>`}catch(e){show(e.message,'err')}}
+async function saveProfile(){try{const b={};['name','boardRoll','phone','institute','semester','parentsName','parentsNumber'].forEach(k=>b[k]=$('#p-'+k).value.trim());
+ await api('/api/profile',{method:'PUT',body:JSON.stringify(b)});show('Profile saved.','ok');profile()}catch(e){show(e.message,'err')}}
+function logout(){token='';me=null;localStorage.removeItem('schoolingWebToken');loginView()}
+(async()=>{if(!token)return loginView();try{await load();go('home')}catch(e){logout()}})();
+</script></body></html>
